@@ -1,5 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
-
+// Pure battery rules shared by the pet and the console.
 /** One device as printed by the bundled BatteryHub reader (`batteryhub-json`). */
 export interface BatteryDevice {
   key: string; name: string; via: string;
@@ -13,8 +12,6 @@ export interface BatteryDevice {
 export const LOW_PERCENT = 15;
 /** A device must climb above this (or charge) before it can warn again. */
 const REARM_PERCENT = 20;
-
-export const readBatteries = () => invoke<BatteryDevice[]>('battery_read');
 
 export const kindIcon: Record<BatteryDevice['kind'], string> = {
   mouse: '🖱', headset: '🎧', keyboard: '⌨', gamepad: '🎮', phone: '📱', other: '🔋',

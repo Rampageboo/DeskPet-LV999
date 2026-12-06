@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- LocalShelf LAN shelf engine: discovery, pairing, TLS transfers, overwrite protection, clipboard shelf.
+       No UI framework: the LV999 host drives it through LocalShelf.Host. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>LocalShelf</RootNamespace>
+    <Version>0.2.0</Version>
+  </PropertyGroup>
+</Project>

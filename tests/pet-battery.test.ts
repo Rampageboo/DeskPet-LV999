@@ -1,7 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
-vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
-const { isLow, levelText, newlyLow, weakest } = await import('../apps/desktop/src/pet/battery.js');
-import type { BatteryDevice } from '../apps/desktop/src/pet/battery.js';
+import { describe, expect, it } from 'vitest';
+import { isLow, levelText, newlyLow, weakest, type BatteryDevice } from '../apps/desktop/src/features/battery/rules.js';
 
 const device = (over: Partial<BatteryDevice>): BatteryDevice => ({
   key: 'k', name: 'Mouse', via: 'Bluetooth', kind: 'mouse', percent: 50, level: '', detail: '',

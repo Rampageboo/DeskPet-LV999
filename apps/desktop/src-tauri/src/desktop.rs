@@ -3,7 +3,7 @@ use tauri::{Manager,State};
 use tauri_plugin_autostart::ManagerExt as AutostartExt;
 use tauri_plugin_updater::{UpdaterExt,Update};
 use serde_json::{json,Value};
-use crate::SharedBackend;
+use crate::notion::SharedBackend;
 
 pub struct DesktopState { pub automatic:Mutex<bool>,pub pending:Mutex<Option<Update>>,pub status:Mutex<Value> }
 impl DesktopState { pub fn new(automatic:bool)->Self{Self{automatic:Mutex::new(automatic),pending:Mutex::new(None),status:Mutex::new(json!({"phase":"idle"}))}} }

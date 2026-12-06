@@ -1,8 +1,8 @@
-// Desk pet shell: the always-on-top pet window, the single tray icon and wireless battery readings.
-use std::{fs, path::PathBuf, process::{Command, Stdio}, time::Duration};
+// Desk pet shell: the always-on-top pet window, its placement and the single tray icon.
+use std::{fs, path::PathBuf};
 use serde_json::{json, Value};
 use tauri::{menu::{Menu, MenuItem, PredefinedMenuItem}, tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
+    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
 
 pub const PET: &str = "pet";
 const PET_WIDTH: f64 = 260.0;
@@ -125,36 +125,12 @@ pub fn remember_position(window: &tauri::Window, position: PhysicalPosition<i32>
     }
 }
 
-fn runtime_dir(app: &AppHandle) -> Option<PathBuf> {
-    if cfg!(debug_assertions) { Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("runtime")) }
-    else { app.path().resource_dir().ok().map(|d| d.join("runtime")) }
-}
-
-/// One read of every supported wireless device through the bundled, unmodified BatteryHub reader (separate GPL process).
+/// Open the console, optionally on a page (e.g. "Shelf"), from the pet.
 #[tauri::command]
-pub async fn battery_read(app: AppHandle) -> Result<Value, String> {
-    let exe = runtime_dir(&app).map(|d| d.join("batteryhub-json.exe")).filter(|p| p.is_file())
-        .ok_or("电量组件未安装（运行 npm run prepare:battery）。")?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut command = Command::new(exe);
-        command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
-        #[cfg(windows)] { use std::os::windows::process::CommandExt; command.creation_flags(0x08000000); }
-        let mut child = command.spawn().map_err(|_| "电量组件无法启动。".to_string())?;
-        let mut stdout = child.stdout.take().ok_or("电量组件输出不可用。")?;
-        let (send, receive) = std::sync::mpsc::channel();
-        std::thread::spawn(move || { let mut buffer = Vec::new(); let _ = std::io::Read::read_to_end(&mut stdout, &mut buffer); let _ = send.send(buffer); });
-        let output = match receive.recv_timeout(Duration::from_secs(30)) {
-            Ok(buffer) => { let _ = child.wait(); buffer }
-            Err(_) => { let _ = child.kill(); let _ = child.wait(); return Err("电量读取超时。".into()); }
-        };
-        let devices: Value = serde_json::from_slice(&output).map_err(|_| "电量组件返回了无法识别的数据。".to_string())?;
-        if !devices.is_array() { return Err("电量组件返回了无法识别的数据。".into()); }
-        Ok(devices)
-    }).await.map_err(|_| "电量读取失败。".to_string())?
+pub fn show_console(app: AppHandle, page: Option<String>) {
+    show_main(&app);
+    if let Some(page) = page { let _ = app.emit_to("main", "console://navigate", page); }
 }
-
-#[tauri::command]
-pub fn show_console(app: AppHandle) { show_main(&app); }
 
 #[tauri::command]
 pub fn quit_app(app: AppHandle) { app.exit(0); }

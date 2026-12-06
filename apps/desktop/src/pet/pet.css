@@ -51,3 +51,4 @@ html, body.pet-body { margin: 0; background: transparent; overflow: hidden; font
 @keyframes float { 0%, 100% { transform: translateY(0); opacity: .9; } 50% { transform: translateY(-4px); opacity: .5; } }
 @keyframes pop { from { transform: scale(.92); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .creature *, .pet-bubble, .pet-panel { animation: none !important; } }
+.pet-body-wrap.dropping .creature { transform: scale(1.08); filter: drop-shadow(0 0 10px #8fd3ff); transition: transform .15s, filter .15s; }

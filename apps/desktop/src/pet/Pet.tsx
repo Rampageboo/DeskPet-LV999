@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { type BatteryDevice, isLow, kindIcon, levelText, newlyLow, readBatteries, weakest } from './battery.js';
+import { getCurrentWebview } from '@tauri-apps/api/webview';
+import { isLow, kindIcon, levelText, newlyLow, weakest } from '../features/battery/rules.js';
+import { refreshBattery, useBattery } from '../features/battery/useBattery.js';
+import { publish } from '../features/shelf/api.js';
+import { useShelf } from '../features/shelf/useShelf.js';
 
 type Mood = 'idle' | 'happy' | 'sleepy' | 'worried';
 type Panel = null | 'menu' | 'battery';
 
 const native = '__TAURI_INTERNALS__' in window;
-const BATTERY_INTERVAL = 60_000;
 const SLEEP_AFTER = 5 * 60_000;
 const DRAG_THRESHOLD = 4;
 const greetings = ['在呢～', '今天也要加油', '摸摸头？', '有事叫我', '嘿嘿'];
@@ -16,8 +19,7 @@ export function Pet() {
   const [mood, setMood] = useState<Mood>('idle');
   const [panel, setPanel] = useState<Panel>(null);
   const [bubble, setBubble] = useState<string | null>('点我打开菜单');
-  const [devices, setDevices] = useState<BatteryDevice[] | null>(null);
-  const [batteryError, setBatteryError] = useState<string | null>(null);
+  const [dropping, setDropping] = useState(false);
   const [blink, setBlink] = useState(false);
   const warned = useRef(new Set<string>());
   const lastTouch = useRef(Date.now());
@@ -35,25 +37,38 @@ export function Pet() {
     setMood(m => (m === 'sleepy' ? 'idle' : m));
   }, []);
 
-  // Battery polling. A low device makes the pet worried and announces it once per low episode.
-  const refreshBattery = useCallback(async () => {
-    if (!native) { setBatteryError('仅在桌面应用中可用'); return; }
-    try {
-      const list = await readBatteries();
-      setDevices(list); setBatteryError(null);
-      const fresh = newlyLow(list, warned.current);
-      if (fresh.length) {
-        setMood('worried');
-        say(fresh.map(d => `${d.name} 只剩 ${levelText(d)} 了，记得充电！`).join('\n'), 12_000);
-      } else if (!list.some(isLow)) setMood(m => (m === 'worried' ? 'idle' : m));
-    } catch (e) { setBatteryError(String(e)); }
-  }, [say]);
-
+  // Battery readings are pushed by the host. A low device makes the pet worried and announces it once per low episode.
+  const battery = useBattery();
+  const devices = battery.devices ?? null;
   useEffect(() => {
-    void refreshBattery();
-    const id = window.setInterval(() => void refreshBattery(), BATTERY_INTERVAL);
-    return () => window.clearInterval(id);
-  }, [refreshBattery]);
+    if (!battery.devices) return;
+    const fresh = newlyLow(battery.devices, warned.current);
+    if (fresh.length) {
+      setMood('worried');
+      say(fresh.map(d => `${d.name} 只剩 ${levelText(d)} 了，记得充电！`).join('\n'), 12_000);
+    } else if (!battery.devices.some(isLow)) setMood(m => (m === 'worried' ? 'idle' : m));
+  }, [battery.devices, say]);
+
+  // LocalShelf: background results become speech bubbles; files dropped on the pet go onto the shelf.
+  const shelf = useShelf(useCallback((message: string, error: boolean) => {
+    if (error) setMood('worried');
+    say(message, 6000);
+  }, [say]));
+  const shelfReady = shelf.status.state === 'ready';
+  useEffect(() => {
+    if (!native) return;
+    const off = getCurrentWebview().onDragDropEvent(({ payload }) => {
+      if (payload.type === 'enter' || payload.type === 'over') { setDropping(true); return; }
+      setDropping(false);
+      if (payload.type !== 'drop' || !payload.paths.length) return;
+      touch();
+      if (!shelfReady) { say('文件架还没准备好'); return; }
+      setMood('happy');
+      say(`放上文件架：${payload.paths.length} 项`);
+      void publish(payload.paths).catch(e => { setMood('worried'); say(String(e), 6000); });
+    });
+    return () => { void off.then(stop => stop()); };
+  }, [shelfReady, say, touch]);
 
   // Blink and fall asleep when left alone.
   useEffect(() => {
@@ -105,12 +120,13 @@ export function Pet() {
     window.setTimeout(() => setMood(m => (m === 'happy' ? 'idle' : m)), 1600);
   }
 
-  async function run(action: 'battery' | 'console' | 'hide' | 'quit') {
+  async function run(action: 'battery' | 'console' | 'shelf' | 'hide' | 'quit') {
     touch();
     if (action === 'battery') { setPanel('battery'); void refreshBattery(); return; }
     setPanel(null);
     if (!native) return;
     if (action === 'console') await invoke('show_console');
+    else if (action === 'shelf') await invoke('show_console', { page: 'Shelf' });
     else if (action === 'hide') { say('托盘里点我就回来'); window.setTimeout(() => void getCurrentWindow().hide(), 900); }
     else await invoke('quit_app');
   }
@@ -124,7 +140,7 @@ export function Pet() {
           <div className="pet-panel" role="menu">
             <button role="menuitem" onClick={() => void run('battery')}>🔋 设备电量</button>
             <button role="menuitem" onClick={() => void run('console')}>📒 Notion 控制台</button>
-            <button role="menuitem" disabled title="下一阶段并入">📦 LocalShelf（即将加入）</button>
+            <button role="menuitem" onClick={() => void run('shelf')}>📦 文件架{shelf.state?.devices.some(d => d.online && d.files.length) ? ' ·新' : ''}</button>
             <hr />
             <button role="menuitem" onClick={() => void run('hide')}>👋 先藏起来</button>
             <button role="menuitem" onClick={() => void run('quit')}>退出</button>
@@ -132,7 +148,7 @@ export function Pet() {
         ) : panel === 'battery' ? (
           <div className="pet-panel battery-panel">
             <div className="panel-head"><strong>设备电量</strong><button aria-label="返回" onClick={() => setPanel('menu')}>‹</button></div>
-            {batteryError ? <p className="panel-note">{batteryError}</p>
+            {battery.error ? <p className="panel-note">{battery.error}</p>
               : !devices ? <p className="panel-note">读取中…</p>
               : devices.length === 0 ? <p className="panel-note">没有发现无线设备</p>
               : <ul>{devices.map(d => (
@@ -145,7 +161,7 @@ export function Pet() {
           </div>
         ) : bubble ? <div className="pet-bubble" role="status">{bubble}</div> : null}
       </div>
-      <div className="pet-body-wrap"
+      <div className={`pet-body-wrap${dropping ? ' dropping' : ''}`}
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
         onDoubleClick={onDoubleClick} onContextMenu={e => { e.preventDefault(); touch(); setPanel('menu'); }}>
         {low ? <div className={`pet-badge ${isLow(low) ? 'low' : ''}`}>{kindIcon[low.kind]} {low.charging ? '⚡' : ''}{low.percent}%</div> : null}
