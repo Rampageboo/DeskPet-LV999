@@ -23,6 +23,8 @@ fn start(app: &AppHandle) -> Result<Arc<Sidecar>, String> {
     let exe = runtime::bundled(app, "lv999-shelf.exe").ok_or("LocalShelf 组件未安装（运行 npm run prepare:shelf）。")?;
     let mut command = runtime::hidden(exe);
     if let Ok(downloads) = app.path().download_dir() { command.arg("--downloads").arg(downloads); }
+    // Development: a separate profile, so the app can run beside the standalone LocalShelf.
+    if let Some(dir) = std::env::var_os("LV999_SHELF_DATA_DIR") { command.arg("--data-dir").arg(dir); }
     Sidecar::spawn(app, "LocalShelf", CHANNEL, command)
 }
 

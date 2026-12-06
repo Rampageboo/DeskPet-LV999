@@ -13,9 +13,23 @@
 | 宿主 | LV999 的 Tauri 应用（Rust 外壳 + React 前端 + 随包 Node 后端） |
 | 桌宠 | 透明、无边框、置顶、不进任务栏的 `pet` 窗口（`apps/desktop/pet.html`）。启动时只显示桌宠 |
 | Notion | 原 LV999 主窗口，改为从桌宠或托盘打开的「控制台」；关闭只隐藏 |
-| 电量 | 随包附带未修改的 `batteryhub-json.exe`（ferloom/Wireless-Device-Battery-Monitor，GPL-3.0），宿主每次调用读取一次 JSON |
-| LocalShelf | 里程碑 2：C# 引擎改为无界面后台进程随包附带，界面用 React 重写；协议与 0.1.6 保持兼容 |
+| 电量 | 随包附带未修改的 `batteryhub-json.exe`（ferloom/Wireless-Device-Battery-Monitor，GPL-3.0）；宿主每 60 秒读一次，推送给所有窗口 |
+| LocalShelf | `apps/shelf/`：`LocalShelf.Engine`（去掉 WPF 的引擎）+ `LocalShelf.Host`（`lv999-shelf.exe`，常驻后台进程）；界面是控制台里的 Shelf 页；协议与 0.1.6 兼容 |
 | 托盘 / 自启 / 更新 | 只保留 LV999 这一套 |
+
+### 代码结构（方便以后加模块）
+
+- **Rust 宿主** `apps/desktop/src-tauri/src/`：`main.rs` 只负责组装；每个功能一个模块（`notion.rs`、`battery.rs`、`shelf.rs`、`pet.rs`、`desktop.rs`）。`sidecar.rs` 是通用的后台进程管理（stdin/stdout JSON 行：请求 `{id,method,params}`、响应 `{id,result|error}`、事件 `{event,…}` 转发到窗口），`runtime.rs` 负责找随包文件、隐藏控制台窗口。
+- **前端** `apps/desktop/src/features/<功能>/`：每个功能一个目录，里面放 `api.ts`（调用宿主）、`use<功能>.ts`（订阅推送）、纯函数（可单测）和页面。桌宠和控制台共用同一套 hook。
+- **加一个新模块**：Rust 加一个模块 + 在 `main.rs` 注册 setup 和命令；需要外部程序就用 `Sidecar`；前端加一个 `features/` 目录，在控制台页面表里加一项，需要的话在桌宠菜单里加入口。
+
+### LocalShelf 并入说明
+
+- 和独立版 LocalShelf 共用 `%LOCALAPPDATA%\LocalShelf` 和同一个单实例锁，所以配对和设置直接沿用；**两者不能同时运行**，控制台会提示先退出独立版。
+- 开发时设置环境变量 `LV999_SHELF_DATA_DIR=<目录>` 可以用一份独立数据，和独立版并存。
+- 去掉的功能：系统剪贴板的图片/文件捕获（目前只共享文本，可以收图片）、LocalShelf 自己的更新器、托盘和开机自启（统一用 LV999 的）。
+- 测试：`npm run test:shelf`（引擎冒烟测试 + 两个隔离实例的端到端：发现、配对、发布、拉取并校验 SHA-256、相同文件跳过、剪贴板文本）。
+- **隐私**：这个分支包含原本私有的 LocalShelf 源码。仓库公开与否决定之前不要推送。
 
 ### 许可证边界
 
@@ -29,11 +43,11 @@ BatteryHub 是 GPL-3.0，部分驱动来自 AGPL-3.0 项目。只以**独立进�
    - 电量：每 60 秒读一次；桌宠菜单显示设备电量；低于 15% 且未充电时桌宠冒泡提醒（每次进入低电量只提醒一次）
    - `npm run prepare:battery` 从固定版本源码编译 `batteryhub-json`（需要 Rust ≥ 1.99），`build:bundle` 包含这一步
    - 占位形象，不含任何 Silver Wolf 美术
-2. **LocalShelf 并入**
+2. **LocalShelf 并入**（已完成，见上）
    - 把 `LocalShelf.exe` 的引擎拆成无界面模式，用本机 stdin/stdout JSON 协议与宿主通信（跟现有 Node 后端同一种方式）
    - React 重写 My Shelf / Nearby Shelves / Downloads / 配对
    - 文件拖到桌宠身上即上架
-   - 用 0.1.6 旧版和新版互相配对、Pull，验证协议兼容
+   - 用 0.1.6 旧版和新版互相配对、Pull，验证协议兼容（**未做**：会在你的独立版里留下配对记录）
 3. **任务栏电量条**（自研）：贴在任务栏通知区旁边的小窗口，跟随 DPI、深浅色和多显示器
 4. **桌宠形象与交互**：Silver Wolf 精灵图（私有资源包，打包时注入），交互逻辑待定
 
