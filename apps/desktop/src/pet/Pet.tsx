@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
+import { listen } from '@tauri-apps/api/event';
 import { isLow, kindIcon, levelText, newlyLow, weakest } from '../features/battery/rules.js';
 import { refreshBattery, useBattery } from '../features/battery/useBattery.js';
 import { publish } from '../features/shelf/api.js';
@@ -69,6 +70,18 @@ export function Pet() {
     });
     return () => { void off.then(stop => stop()); };
   }, [shelfReady, say, touch]);
+
+  // The taskbar strip opens the battery panel through the host.
+  useEffect(() => {
+    if (!native) return;
+    const off = listen<string>('pet://open', ({ payload }) => {
+      if (payload !== 'battery') return;
+      touch();
+      setPanel('battery');
+      void refreshBattery();
+    });
+    return () => { void off.then(stop => stop()); };
+  }, [touch]);
 
   // Blink and fall asleep when left alone.
   useEffect(() => {

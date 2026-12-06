@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isLow, levelText, newlyLow, weakest, type BatteryDevice } from '../apps/desktop/src/features/battery/rules.js';
+import { isLow, levelText, newlyLow, stripDevices, weakest, type BatteryDevice } from '../apps/desktop/src/features/battery/rules.js';
 
 const device = (over: Partial<BatteryDevice>): BatteryDevice => ({
   key: 'k', name: 'Mouse', via: 'Bluetooth', kind: 'mouse', percent: 50, level: '', detail: '',
@@ -36,5 +36,10 @@ describe('pet battery rules', () => {
     expect(levelText(device({ percent: 42 }))).toBe('42%');
     expect(levelText(device({ percent: -1, level: 'Low' }))).toBe('Low');
     expect(levelText(device({ percent: -1 }))).toBe('未知');
+  });
+
+  it('puts only connected devices with a known level on the taskbar', () => {
+    const list = [device({ key: 'a' }), device({ key: 'b', connected: false }), device({ key: 'c', percent: -1 })];
+    expect(stripDevices(list).map(d => d.key)).toEqual(['a']);
   });
 });

@@ -8,6 +8,7 @@ mod pet;
 mod runtime;
 mod shelf;
 mod sidecar;
+mod taskbar;
 
 use tauri::Manager;
 
@@ -30,6 +31,7 @@ fn main() {
             // Optional features degrade on their own: a missing helper shows in its UI, the app still starts.
             shelf::setup(app.handle());
             battery::setup(app.handle());
+            taskbar::setup(app.handle())?;
             pet::create_tray(app.handle())?;
             pet::create_pet_window(app.handle())?;
             Ok(())
@@ -42,7 +44,8 @@ fn main() {
             desktop::install_app_update,
             battery::battery_snapshot, battery::battery_refresh,
             shelf::shelf_status, shelf::shelf_request,
-            pet::show_console, pet::quit_app, pet::pet_expand,
+            pet::show_console, pet::quit_app, pet::pet_expand, pet::pet_open,
+            taskbar::taskbar_fit, taskbar::taskbar_theme,
         ])
         .on_window_event(|window, event| match event {
             // The console only hides: the app lives on in the pet and the tray until Quit.

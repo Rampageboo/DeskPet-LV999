@@ -1,0 +1,16 @@
+html, body.strip-body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none; cursor: default; }
+#strip-root { height: 100%; }
+.strip { display: inline-flex; align-items: center; gap: 2px; height: 100%; padding: 0 2px; font: 600 12px/1.1 "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif; }
+.strip.dark { color: #fff; --track: #ffffff33; --fill: #ffffffd9; }
+.strip.light { color: #1b1b1b; --track: #0000002b; --fill: #000000b3; }
+.cell { display: flex; align-items: center; gap: 5px; height: calc(100% - 8px); padding: 0 6px; border-radius: 5px; }
+.cell:hover { background: color-mix(in srgb, currentColor 9%, transparent); }
+.kind { font-size: 14px; line-height: 1; }
+.level { display: flex; flex-direction: column; gap: 3px; min-width: 30px; }
+.percent { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gauge { position: relative; height: 4px; border-radius: 2px; background: var(--track); overflow: hidden; }
+.gauge i { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: var(--fill); }
+.cell.charging .gauge i { background: #3fb950; }
+.cell.low .percent { color: #ff5c5c; }
+.strip.light .cell.low .percent { color: #c4262e; }
+.cell.low .gauge i { background: #ff5c5c; }

@@ -38,3 +38,6 @@ export function weakest(devices: BatteryDevice[]): BatteryDevice | undefined {
   return devices.filter(d => d.connected && d.percent >= 0)
     .sort((a, b) => a.percent - b.percent)[0];
 }
+
+/** Devices worth a place on the taskbar: connected, with a known level. */
+export const stripDevices = (devices: BatteryDevice[]) => devices.filter(d => d.connected && d.percent >= 0);
