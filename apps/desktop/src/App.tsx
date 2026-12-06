@@ -11,6 +11,7 @@ import { Content } from './screens/Content.js';
 import {TitleBar} from './components/TitleBar.js';
 import {useDesktopFeatures,UpdateNotice} from './components/DesktopSettings.js';
 import { listen } from '@tauri-apps/api/event';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { ShelfPage } from './features/shelf/ShelfPage.js';
 
 const pages = [
@@ -41,6 +42,12 @@ export function App() {
     return request;
   }, []);
   useEffect(() => { void refresh(); }, [refresh]);
+  // The Notion backend stops while the console is closed; coming back to the console refreshes (and restarts it).
+  useEffect(() => {
+    if (!('__TAURI_INTERNALS__' in window)) return;
+    const off = getCurrentWindow().onFocusChanged(({ payload: focused }) => { if (focused) void refresh(); });
+    return () => { void off.then(stop => stop()); };
+  }, [refresh]);
   // The pet can open the console on a specific page.
   useEffect(() => {
     if (!('__TAURI_INTERNALS__' in window)) return;

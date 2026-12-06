@@ -28,7 +28,7 @@ pub fn set_update_checks(app:tauri::AppHandle,state:State<'_,DesktopState>,enabl
 pub async fn check_app_update(app:tauri::AppHandle,state:State<'_,DesktopState>)->Result<Value,String>{
  {let mut current=state.status.lock().unwrap();if matches!(current["phase"].as_str(),Some("checking"|"downloading"|"installing")){return Ok(current.clone());}*current=json!({"phase":"checking"});}
  let backend=app.state::<SharedBackend>().inner().clone();
- let builder=app.updater_builder().timeout(Duration::from_secs(60)).on_before_exit(move||{if let Ok(mut owned)=backend.lock(){let _=owned.child.kill();let _=owned.child.wait();}});
+ let builder=app.updater_builder().timeout(Duration::from_secs(60)).on_before_exit(move||backend.shutdown());
  let checked=match builder.build(){Ok(updater)=>updater.check().await,Err(error)=>Err(error)};
  let next=match checked{
   Ok(Some(update))=>{let info=json!({"phase":"available","version":update.version,"notes":update.body});*state.pending.lock().unwrap()=Some(update);info},
@@ -40,12 +40,12 @@ pub async fn check_app_update(app:tauri::AppHandle,state:State<'_,DesktopState>)
 pub async fn install_app_update(app:tauri::AppHandle,state:State<'_,DesktopState>)->Result<Value,String>{
  if !installed(){return Err("Install LV999 before using automatic updates.".into());}
  let update=state.pending.lock().unwrap().take().ok_or("Check for an update first.")?;
- let shared=app.state::<SharedBackend>().inner().clone();let owner=uuid::Uuid::new_v4().to_string();let lease_owner=owner.clone();let guard_backend=shared.clone();
- let ready=tauri::async_runtime::spawn_blocking(move||guard_backend.lock().map_err(|_|"Backend lock unavailable.")?.request("begin_app_update",json!({"owner":lease_owner,"desktop_pid":std::process::id()}))).await.map_err(|_|"Update guard failed.")??;
+ let shared=app.state::<SharedBackend>().inner().clone();let _hold=shared.hold();let owner=uuid::Uuid::new_v4().to_string();let lease_owner=owner.clone();let guard_backend=shared.clone();
+ let ready=tauri::async_runtime::spawn_blocking(move||guard_backend.request("begin_app_update",json!({"owner":lease_owner,"desktop_pid":std::process::id()}))).await.map_err(|_|"Update guard failed.")??;
  if ready["data"]["ready"]!=true{*state.pending.lock().unwrap()=Some(update);return Err("Finish or inspect pending writes before updating.".into());}
  *state.status.lock().unwrap()=json!({"phase":"downloading","downloaded":0});
  let progress_app=app.clone();let result=update.download_and_install(move|length,total|{let state=progress_app.state::<DesktopState>();let mut value=state.status.lock().unwrap();let downloaded=value["downloaded"].as_u64().unwrap_or(0)+length as u64;*value=json!({"phase":"downloading","downloaded":downloaded,"total":total});},||{}).await;
  // Windows exits after the verified installer starts. A failure keeps the old app and releases the lease.
- if let Ok(mut backend)=shared.lock(){let _=backend.request("end_app_update",json!({"owner":owner}));}
+ let _=shared.request("end_app_update",json!({"owner":owner}));
  match result{Ok(())=>{*state.status.lock().unwrap()=json!({"phase":"installing"});Ok(status(&state))},Err(_)=>{*state.status.lock().unwrap()=json!({"phase":"error","message":"Update verification or installation failed. The current version was kept."});Ok(status(&state))}}
 }

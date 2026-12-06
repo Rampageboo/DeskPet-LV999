@@ -18,7 +18,8 @@ const dataDir = flag('--data-dir') ?? join(process.env.LOCALAPPDATA ?? process.c
 const store = new Store(dataDir);
 const managed=mode==='management'&&process.env.LV999_DESKTOP_PID?await prepareManagedMcp(dataDir,dirname(fileURLToPath(import.meta.url))):undefined;
 const service = new Service(store, new WindowsVault(),undefined,managed?{clients:new ClientManager(dataDir,managed)}:undefined);
-await service.initialize();
+const resumed = process.env.LV999_BACKEND_RESUMED === '1'; delete process.env.LV999_BACKEND_RESUMED;
+await service.initialize(!resumed);
 
 if (mode === 'management') {
   if(process.env.LV999_DESKTOP_PID)store.recoverAppUpdate();

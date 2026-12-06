@@ -1,33 +1,101 @@
 // Notion workspaces: the bundled Node management backend (stdin/stdout request-response) and its typed commands.
-use std::{io::{BufRead, BufReader, Write}, path::PathBuf, process::{Child, ChildStdin, Command, Stdio},
-    sync::{mpsc, Arc, Mutex}, time::Duration};
+//
+// The backend serves only the console. MCP clients (Claude, Codex) launch their own copies through the managed
+// launcher, so this one runs on demand: it starts with the app (which also prepares that launcher and recovers an
+// interrupted update), stops after IDLE with the console closed, and starts again on the next request.
+use std::{io::{BufRead, BufReader, Write}, path::{Path, PathBuf}, process::{Child, ChildStdin, Command, Stdio},
+    sync::{atomic::{AtomicUsize, Ordering}, mpsc, Arc, Mutex}, time::{Duration, Instant}};
 use tauri::{AppHandle, Manager};
+
+const IDLE: Duration = Duration::from_secs(5 * 60);
+/// Development override of IDLE, in seconds.
+fn idle() -> Duration {
+    std::env::var("LV999_NOTION_IDLE_SECS").ok().and_then(|v| v.parse().ok()).map(Duration::from_secs).unwrap_or(IDLE)
+}
+const IDLE_CHECK: Duration = Duration::from_secs(10);
 
 pub fn setup(app: &AppHandle) -> Result<(), String> {
     let runtime = crate::runtime::runtime_dir(app)?;
     let data = app.path().app_local_data_dir().map_err(|_| "Application data directory unavailable.".to_string())?;
-    app.manage(Arc::new(Mutex::new(Backend::spawn(runtime, data)?)));
+    let notion = Arc::new(Notion { backend: Mutex::new(Some(Backend::spawn(&runtime, &data, false)?)), runtime, data,
+        last_used: Mutex::new(Instant::now()), holds: AtomicUsize::new(0) });
+    app.manage(notion.clone());
+    let app = app.clone();
+    std::thread::Builder::new().name("notion-idle".into()).spawn(move || loop {
+        std::thread::sleep(IDLE_CHECK);
+        let console_open = app.get_webview_window("main").and_then(|w| w.is_visible().ok()).unwrap_or(false);
+        if !console_open { notion.stop_if_idle(); }
+    }).map_err(|_| "Backend watcher could not start.".to_string())?;
     Ok(())
 }
 
 /// Wry can exit the process without running Rust destructors. Reap the owned child explicitly.
 pub fn stop(app: &AppHandle) {
-    if let Some(state) = app.try_state::<SharedBackend>() {
-        if let Ok(mut backend) = state.lock() { let _ = backend.child.kill(); let _ = backend.child.wait(); }
+    if let Some(state) = app.try_state::<SharedBackend>() { state.shutdown(); }
+}
+
+pub struct Notion {
+    runtime: PathBuf,
+    data: PathBuf,
+    backend: Mutex<Option<Backend>>,
+    last_used: Mutex<Instant>,
+    /// Work that must keep the backend up between requests (an app update holding its lease).
+    holds: AtomicUsize,
+}
+pub type SharedBackend = Arc<Notion>;
+
+/// Keeps the backend running while alive.
+pub struct Hold(SharedBackend);
+impl Drop for Hold { fn drop(&mut self) { self.0.holds.fetch_sub(1, Ordering::SeqCst); self.0.touch(); } }
+
+impl Notion {
+    fn touch(&self) { if let Ok(mut at) = self.last_used.lock() { *at = Instant::now(); } }
+
+    pub fn hold(self: &Arc<Self>) -> Hold { self.holds.fetch_add(1, Ordering::SeqCst); Hold(self.clone()) }
+
+    /// One request at a time, as before; starts the backend when it is not running.
+    pub fn request(&self, method: &str, params: serde_json::Value) -> Result<serde_json::Value, String> {
+        let mut slot = self.backend.lock().map_err(|_| "Backend lock unavailable.")?;
+        self.touch();
+        let alive = slot.as_mut().is_some_and(|b| matches!(b.child.try_wait(), Ok(None)));
+        if !alive { *slot = Some(Backend::spawn(&self.runtime, &self.data, true)?); }
+        let backend = slot.as_mut().expect("backend started above");
+        let result = backend.request(method, params);
+        // A backend that stopped answering is replaced on the next request instead of asking for an app restart.
+        if backend.broken { *slot = None; }
+        self.touch();
+        result
+    }
+
+    pub fn shutdown(&self) {
+        if let Ok(mut slot) = self.backend.lock() { slot.take(); }
+    }
+
+    fn stop_if_idle(&self) {
+        if self.holds.load(Ordering::SeqCst) > 0 { return; }
+        if self.last_used.lock().map(|at| at.elapsed() < idle()).unwrap_or(true) { return; }
+        let Ok(mut slot) = self.backend.try_lock() else { return }; // a request is running
+        let Some(backend) = slot.as_mut() else { return };
+        // A Notion sign-in waits for the browser on the backend's local callback port.
+        let phase = backend.request("oauth_status", serde_json::Value::Null).ok().and_then(|v| v["data"]["phase"].as_str().map(String::from));
+        if matches!(phase.as_deref(), Some("awaiting" | "exchanging")) { drop(slot); self.touch(); return; }
+        slot.take();
     }
 }
 
 pub struct Backend {
-    pub child: Child,
+    child: Child,
     input: ChildStdin,
     output: mpsc::Receiver<String>,
     sequence: u64,
+    broken: bool,
 }
 impl Backend {
-    pub fn spawn(runtime: PathBuf, data: PathBuf) -> Result<Self, String> {
+    fn spawn(runtime: &Path, data: &Path, resumed: bool) -> Result<Self, String> {
         let mut command = Command::new(runtime.join("lv999-node.exe"));
         command.arg(runtime.join("backend.mjs")).args(["management", "--data-dir"]).arg(data)
             .env("LV999_DESKTOP_PID",std::process::id().to_string())
+            .env("LV999_BACKEND_RESUMED", if resumed { "1" } else { "0" })
             .env_remove("NODE_OPTIONS").env_remove("NODE_PATH")
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
         #[cfg(windows)] {
@@ -43,33 +111,37 @@ impl Backend {
                 match line { Ok(line) => { if send.send(line).is_err() { break; } }, Err(_) => break }
             }
         });
-        Ok(Self { child, input, output: receive, sequence: 0 })
+        Ok(Self { child, input, output: receive, sequence: 0, broken: false })
     }
-    pub fn request(&mut self, method: &str, params: serde_json::Value) -> Result<serde_json::Value, String> {
+    /// A failure that leaves the conversation out of step marks the backend broken.
+    fn request(&mut self, method: &str, params: serde_json::Value) -> Result<serde_json::Value, String> {
         self.sequence += 1;
         let request = serde_json::json!({"id": self.sequence, "method": method, "params": params});
-        writeln!(self.input, "{request}").and_then(|_| self.input.flush())
-            .map_err(|_| "Backend stopped. Restart LV999 to reconnect.".to_string())?;
+        if writeln!(self.input, "{request}").and_then(|_| self.input.flush()).is_err() {
+            self.broken = true;
+            return Err("The Notion backend had stopped. Retry; it starts again automatically.".into());
+        }
         // Identity + read probe + vault round-trip + compensation each have bounded waits.
         let timeout = if matches!(method, "execute_mutation" | "prepare_mutation" | "content_read" | "setup_message_board") { 180 }
             else if matches!(method, "connect_workspace" | "reauthorize_workspace" | "test_client" | "refresh_oauth" | "shutdown_agents") { 120 } else { 60 };
-        let line = self.output.recv_timeout(Duration::from_secs(timeout))
-            .map_err(|_| "Backend response timed out. The operation result is unknown; restart LV999 and refresh before retrying.".to_string())?;
-        let response: serde_json::Value = serde_json::from_str(&line).map_err(|_| "Backend protocol error.")?;
-        if response["id"].as_u64() != Some(self.sequence) { return Err("Backend response mismatch. Restart LV999.".into()); }
+        let Ok(line) = self.output.recv_timeout(Duration::from_secs(timeout)) else {
+            self.broken = true;
+            return Err("Backend response timed out. The operation result is unknown; refresh before retrying.".into());
+        };
+        let Ok(response) = serde_json::from_str::<serde_json::Value>(&line) else { self.broken = true; return Err("Backend protocol error. Retry.".into()) };
+        if response["id"].as_u64() != Some(self.sequence) { self.broken = true; return Err("Backend response mismatch. Retry.".into()); }
         response.get("result").cloned().ok_or("Backend rejected the management request.".into())
     }
 }
 impl Drop for Backend {
     fn drop(&mut self) { let _ = self.child.kill(); let _ = self.child.wait(); }
 }
-pub type SharedBackend = Arc<Mutex<Backend>>;
 
 #[tauri::command]
 pub async fn backend_snapshot(state: tauri::State<'_, SharedBackend>) -> Result<serde_json::Value, String> {
     let backend = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let mut snapshot = backend.lock().map_err(|_| "Backend lock unavailable.")?.request("snapshot", serde_json::Value::Null)?;
+        let mut snapshot = backend.request("snapshot", serde_json::Value::Null)?;
         if let Some(diagnostics) = snapshot["diagnostics"].as_array_mut() {
             diagnostics.push(serde_json::json!({"key":"webview", "label":"Windows WebView2", "status":"pass", "detail":"Native IPC handshake received from the desktop webview"}));
         }
@@ -81,7 +153,7 @@ pub async fn backend_snapshot(state: tauri::State<'_, SharedBackend>) -> Result<
 pub async fn verify_workspace(workspace_id: String, state: tauri::State<'_, SharedBackend>) -> Result<serde_json::Value, String> {
     let backend = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        backend.lock().map_err(|_| "Backend lock unavailable.")?.request("verify_workspace", serde_json::json!({"workspace_id":workspace_id}))
+        backend.request("verify_workspace", serde_json::json!({"workspace_id":workspace_id}))
     }).await.map_err(|_| "Backend worker failed.".to_string())?
 }
 
@@ -89,7 +161,7 @@ pub async fn verify_workspace(workspace_id: String, state: tauri::State<'_, Shar
 pub async fn connect_workspace(input: serde_json::Value, state: tauri::State<'_, SharedBackend>) -> Result<serde_json::Value, String> {
     let backend = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        backend.lock().map_err(|_| "Backend lock unavailable.")?.request("connect_workspace", input)
+        backend.request("connect_workspace", input)
     }).await.map_err(|_| "Backend worker failed.".to_string())?
 }
 
@@ -97,7 +169,7 @@ pub async fn connect_workspace(input: serde_json::Value, state: tauri::State<'_,
 pub async fn reauthorize_workspace(input: serde_json::Value, state: tauri::State<'_, SharedBackend>) -> Result<serde_json::Value, String> {
     let backend = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        backend.lock().map_err(|_| "Backend lock unavailable.")?.request("reauthorize_workspace", input)
+        backend.request("reauthorize_workspace", input)
     }).await.map_err(|_| "Backend worker failed.".to_string())?
 }
 
@@ -108,7 +180,7 @@ pub async fn page_route_request(method: String, input: serde_json::Value, state:
     }
     let backend = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        backend.lock().map_err(|_| "Backend lock unavailable.")?.request(&method, input)
+        backend.request(&method, input)
     }).await.map_err(|_| "Backend worker failed.".to_string())?
 }
 
@@ -119,7 +191,7 @@ pub async fn client_request(method: String, input: serde_json::Value, state: tau
     }
     let backend = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        backend.lock().map_err(|_| "Backend lock unavailable.")?.request(&method, input)
+        backend.request(&method, input)
     }).await.map_err(|_| "Backend worker failed.".to_string())?
 }
 
@@ -130,7 +202,7 @@ pub async fn oauth_request(method: String, input: serde_json::Value, state: taur
     }
     let backend = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        backend.lock().map_err(|_| "Backend lock unavailable.")?.request(&method, input)
+        backend.request(&method, input)
     }).await.map_err(|_| "Backend worker failed.".to_string())?
 }
 
@@ -161,6 +233,6 @@ pub async fn content_request(method: String, input: serde_json::Value, state: ta
     }
     let backend = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        backend.lock().map_err(|_| "Backend lock unavailable.")?.request(&method, input)
+        backend.request(&method, input)
     }).await.map_err(|_| "Backend worker failed.".to_string())?
 }
