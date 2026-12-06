@@ -4,6 +4,7 @@ use std::{io::{BufRead, BufReader, Write}, path::PathBuf, process::{Child, Child
     sync::{mpsc, Arc, Mutex}, time::Duration};
 use tauri::Manager;
 mod desktop;
+mod pet;
 
 struct Backend {
     child: Child,
@@ -157,7 +158,7 @@ fn main() {
     let context=tauri::generate_context!();
     let startup_name=context.config().identifier.clone();
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app,_args,_cwd|{if let Some(window)=app.get_webview_window("main"){let _=window.unminimize();let _=window.show();let _=window.set_focus();}}))
+        .plugin(tauri_plugin_single_instance::init(|app,_args,_cwd|{pet::show_main(app);}))
         .plugin(tauri_plugin_autostart::Builder::new().app_name(startup_name).build())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
@@ -168,9 +169,17 @@ fn main() {
             } else { app.path().resource_dir()?.join("runtime") };
             let backend = Backend::spawn(runtime, app.path().app_local_data_dir()?).map_err(std::io::Error::other)?;
             app.manage(Arc::new(Mutex::new(backend)));
+            pet::create_tray(app.handle())?;
+            pet::create_pet_window(app.handle())?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![backend_snapshot, verify_workspace, connect_workspace, reauthorize_workspace, page_route_request, client_request, oauth_request, open_notion_authorization, content_request,desktop::desktop_settings,desktop::set_autostart,desktop::set_update_checks,desktop::check_app_update,desktop::install_app_update])
+        .invoke_handler(tauri::generate_handler![backend_snapshot, verify_workspace, connect_workspace, reauthorize_workspace, page_route_request, client_request, oauth_request, open_notion_authorization, content_request,desktop::desktop_settings,desktop::set_autostart,desktop::set_update_checks,desktop::check_app_update,desktop::install_app_update,pet::battery_read,pet::show_console,pet::quit_app,pet::pet_expand])
+        .on_window_event(|window, event| match event {
+            // The console only hides: the app lives on in the pet and the tray until Quit.
+            tauri::WindowEvent::CloseRequested { api, .. } if window.label() == "main" => { api.prevent_close(); let _ = window.hide(); }
+            tauri::WindowEvent::Moved(position) if window.label() == pet::PET => pet::remember_position(window, *position),
+            _ => {}
+        })
         .build(context)
         .expect("LV999 desktop could not start")
         .run(|app, event| {

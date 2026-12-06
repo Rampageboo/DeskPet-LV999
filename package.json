@@ -11,7 +11,7 @@
     "dev:desktop": "node scripts/build-server.mjs && npm run prepare:runtime && npm run dev",
     "desktop": "node scripts/tauri.mjs dev",
     "build": "npm run typecheck && node scripts/build-server.mjs && vite build --config apps/desktop/vite.config.ts",
-    "build:bundle": "npm run build && npm run prepare:runtime",
+    "build:bundle": "npm run build && npm run prepare:runtime && npm run prepare:battery",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:smoke": "node scripts/smoke.mjs",
@@ -21,6 +21,7 @@
     "test:clients-native": "node scripts/client-probe.mjs",
     "check:public": "node scripts/check-public-repo.mjs",
     "prepare:runtime": "node scripts/prepare-runtime.mjs",
+    "prepare:battery": "node scripts/prepare-battery.mjs",
     "package:desktop": "node scripts/tauri.mjs build --bundles nsis",
     "cli": "node dist/server/backend.mjs cli",
     "mcp": "node dist/server/backend.mjs mcp"

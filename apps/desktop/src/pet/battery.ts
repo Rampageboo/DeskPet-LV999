@@ -1,0 +1,43 @@
+import { invoke } from '@tauri-apps/api/core';
+
+/** One device as printed by the bundled BatteryHub reader (`batteryhub-json`). */
+export interface BatteryDevice {
+  key: string; name: string; via: string;
+  kind: 'mouse' | 'headset' | 'keyboard' | 'gamepad' | 'phone' | 'other';
+  /** 0..100, or -1 when unknown right now. */
+  percent: number;
+  level: string; detail: string;
+  charging: boolean; full: boolean; asleep: boolean; connected: boolean;
+}
+
+export const LOW_PERCENT = 15;
+/** A device must climb above this (or charge) before it can warn again. */
+const REARM_PERCENT = 20;
+
+export const readBatteries = () => invoke<BatteryDevice[]>('battery_read');
+
+export const kindIcon: Record<BatteryDevice['kind'], string> = {
+  mouse: '🖱', headset: '🎧', keyboard: '⌨', gamepad: '🎮', phone: '📱', other: '🔋',
+};
+
+export const levelText = (d: BatteryDevice) =>
+  d.percent >= 0 ? `${d.percent}%` : d.level || '未知';
+
+export const isLow = (d: BatteryDevice) =>
+  d.connected && !d.charging && d.percent >= 0 && d.percent <= LOW_PERCENT;
+
+/** Devices that just became low. `warned` keeps keys already announced until they recover. */
+export function newlyLow(devices: BatteryDevice[], warned: Set<string>): BatteryDevice[] {
+  const fresh: BatteryDevice[] = [];
+  for (const d of devices) {
+    if (isLow(d)) { if (!warned.has(d.key)) { warned.add(d.key); fresh.push(d); } }
+    else if (d.charging || d.percent > REARM_PERCENT) warned.delete(d.key);
+  }
+  return fresh;
+}
+
+/** The connected device with the lowest known level, for the badge on the pet. */
+export function weakest(devices: BatteryDevice[]): BatteryDevice | undefined {
+  return devices.filter(d => d.connected && d.percent >= 0)
+    .sort((a, b) => a.percent - b.percent)[0];
+}

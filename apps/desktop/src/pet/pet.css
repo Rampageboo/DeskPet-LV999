@@ -1,0 +1,53 @@
+html, body.pet-body { margin: 0; background: transparent; overflow: hidden; font-family: 'Segoe UI', 'Microsoft YaHei UI', system-ui, sans-serif; font-size: 13px; user-select: none; }
+#pet-root, .pet-stage { width: 100vw; height: 100vh; }
+.pet-stage { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
+.pet-top { flex: 1; width: 100%; display: flex; align-items: flex-end; justify-content: center; padding: 0 8px 2px; box-sizing: border-box; min-height: 0; }
+
+.pet-bubble { position: relative; max-width: 220px; padding: 8px 12px; border-radius: 14px; background: #fffffff0; color: #2a2440; box-shadow: 0 3px 12px #0003; white-space: pre-line; line-height: 1.45; animation: pop .18s ease-out; }
+.pet-bubble::after { content: ''; position: absolute; left: 50%; bottom: -6px; margin-left: -6px; border: 6px solid transparent; border-bottom: 0; border-top-color: #fffffff0; }
+
+.pet-panel { width: 228px; max-height: 100%; overflow: auto; box-sizing: border-box; padding: 6px; border-radius: 12px; background: #fdfcff; color: #221d36; box-shadow: 0 4px 18px #0004; animation: pop .15s ease-out; }
+.pet-panel button { display: block; width: 100%; text-align: left; font: inherit; border: 0; background: transparent; color: inherit; padding: 7px 10px; border-radius: 7px; cursor: pointer; }
+.pet-panel button:hover:enabled, .pet-panel button:focus-visible { background: #ece8ff; outline: none; }
+.pet-panel button:disabled { opacity: .45; cursor: default; }
+.pet-panel hr { border: 0; border-top: 1px solid #e6e3f0; margin: 4px 2px; }
+.panel-head { display: flex; justify-content: space-between; align-items: center; padding: 2px 4px 6px 8px; }
+.panel-head button { width: auto; padding: 0 8px; font-size: 18px; line-height: 1.2; }
+.panel-note { margin: 6px 8px 8px; color: #6c6880; line-height: 1.5; }
+.battery-panel ul { list-style: none; margin: 0; padding: 0; }
+.battery-panel li { position: relative; display: grid; grid-template-columns: 22px 1fr auto; gap: 6px; align-items: center; padding: 6px 8px 8px; border-radius: 7px; }
+.battery-panel li i { position: absolute; left: 8px; bottom: 3px; height: 3px; max-width: calc(100% - 16px); border-radius: 2px; background: #47b36b; }
+.battery-panel li.low i { background: #d4493b; }
+.battery-panel li.low .dev-level { color: #c03a2d; font-weight: 600; }
+.battery-panel li.off { opacity: .5; }
+.dev-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dev-level { font-variant-numeric: tabular-nums; }
+
+.pet-body-wrap { position: relative; width: 150px; height: 140px; flex-shrink: 0; cursor: grab; touch-action: none; }
+.pet-badge { position: absolute; right: -10px; top: 18px; z-index: 1; padding: 2px 7px; border-radius: 10px; background: #fffffff0; color: #2a2440; font-size: 11px; font-variant-numeric: tabular-nums; box-shadow: 0 2px 6px #0003; pointer-events: none; }
+.pet-badge.low { background: #ffe3df; color: #b3261e; }
+.creature { width: 100%; height: 100%; overflow: visible; }
+.creature .shadow { fill: #0000002a; }
+.creature .body { fill: #f2eefb; stroke: #5c4d8c; stroke-width: 2.5; }
+.creature .hood { fill: #7a63c9; }
+.creature .ear { fill: #7a63c9; stroke: #5c4d8c; stroke-width: 2.5; stroke-linejoin: round; }
+.creature .ear-in { fill: #e7a6d8; }
+.creature .tail { fill: none; stroke: #8f7ad6; stroke-width: 9; stroke-linecap: round; transform-origin: 118px 118px; animation: wag 2.6s ease-in-out infinite; }
+.creature .eye { fill: #2b2350; }
+.creature .eye-line, .creature .mouth { fill: none; stroke: #2b2350; stroke-width: 2.6; stroke-linecap: round; }
+.creature .mouth-fill { fill: #2b2350; }
+.creature .blush { fill: #f6a5c0; opacity: .6; }
+.creature .zzz { font: 600 16px 'Segoe UI', sans-serif; fill: #7a63c9; animation: float 2.4s ease-in-out infinite; }
+.creature .sweat { font-size: 16px; }
+.creature .bob { animation: bob 3.2s ease-in-out infinite; transform-origin: 80px 140px; }
+.mood-happy .bob { animation: hop .5s ease-out 2; }
+.mood-sleepy .bob { animation: breathe 4.5s ease-in-out infinite; }
+.mood-worried .tail { animation-duration: .6s; }
+
+@keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+@keyframes breathe { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.02, .975); } }
+@keyframes hop { 0% { transform: translateY(0); } 40% { transform: translateY(-14px) scale(.97, 1.04); } 100% { transform: translateY(0); } }
+@keyframes wag { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-9deg); } }
+@keyframes float { 0%, 100% { transform: translateY(0); opacity: .9; } 50% { transform: translateY(-4px); opacity: .5; } }
+@keyframes pop { from { transform: scale(.92); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .creature *, .pet-bubble, .pet-panel { animation: none !important; } }
