@@ -17,3 +17,5 @@ coverage/
 .vite/
 apps/shelf/**/bin/
 apps/shelf/**/obj/
+packages/battery/target/
+packages/battery/Cargo.lock

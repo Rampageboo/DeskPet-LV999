@@ -13,7 +13,7 @@
 | 宿主 | LV999 的 Tauri 应用（Rust 外壳 + React 前端 + 随包 Node 后端） |
 | 桌宠 | 透明、无边框、置顶、不进任务栏的 `pet` 窗口（`apps/desktop/pet.html`）。启动时只显示桌宠 |
 | Notion | 原 LV999 主窗口，改为从桌宠或托盘打开的「控制台」；关闭只隐藏。Node 后端按需运行：随应用启动一次（准备 MCP 启动器、恢复中断的更新），控制台关闭且 5 分钟没有请求后停止（登录 Notion 进行中或安装更新时不停），下次打开控制台自动再启动。Claude / Codex 用的 MCP 进程是各自启动的，不受影响。开发时可用 `LV999_NOTION_IDLE_SECS` 缩短等待 |
-| 电量 | 随包附带未修改的 `batteryhub-json.exe`（ferloom/Wireless-Device-Battery-Monitor，GPL-3.0）；宿主每 60 秒读一次，推送给所有窗口 |
+| 电量 | 自研读取器 `packages/battery`（蓝牙走 Windows、Logitech 走 HID++ 2.0），在应用进程内每 60 秒读一次，推送给所有窗口；见 `2026-12-06-battery-reader.md`。打包时若带上未修改的 BatteryHub（GPL-3.0），只用它补自研读不到的设备（目前是 ROG 接收器） |
 | LocalShelf | `apps/shelf/`：`LocalShelf.Engine`（去掉 WPF 的引擎）+ `LocalShelf.Host`（`lv999-shelf.exe`，常驻后台进程）；界面是控制台里的 Shelf 页；协议与 0.1.6 兼容 |
 | 托盘 / 自启 / 更新 | 只保留 LV999 这一套 |
 

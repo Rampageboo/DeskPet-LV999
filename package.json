@@ -23,6 +23,8 @@
     "prepare:runtime": "node scripts/prepare-runtime.mjs",
     "prepare:battery": "node scripts/prepare-battery.mjs",
     "prepare:shelf": "node scripts/prepare-shelf.mjs",
+    "test:battery": "cargo test --manifest-path packages/battery/Cargo.toml",
+    "probe:battery": "cargo run -q --manifest-path packages/battery/Cargo.toml --example probe",
     "test:shelf": "dotnet build apps/shelf/LocalShelf.Host --nologo -v q && dotnet run --project apps/shelf/LocalShelf.Smoke -c Release && node scripts/shelf-e2e.mjs",
     "package:desktop": "node scripts/tauri.mjs build --bundles nsis",
     "cli": "node dist/server/backend.mjs cli",

@@ -1,5 +1,7 @@
-// Wireless device batteries. One background poller serves every window: it runs the bundled, unmodified
-// BatteryHub reader (a separate GPL-3.0 program), keeps the latest result and broadcasts it.
+// Wireless device batteries. One background poller serves every window: it reads devices with our own reader
+// (packages/battery: Bluetooth via Windows, Logitech HID++), keeps the latest result and broadcasts it.
+// If the build also bundles BatteryHub (a separate, unmodified GPL-3.0 program), it only fills in devices our
+// reader does not cover yet, such as ASUS ROG receivers; without it everything else still works.
 use std::{io::Read, process::Stdio, sync::{mpsc, Mutex}, time::{Duration, SystemTime, UNIX_EPOCH}};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -31,17 +33,30 @@ pub fn setup(app: &AppHandle) {
 fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) }
 
 fn read(app: &AppHandle) -> Result<Value, String> {
-    let exe = runtime::bundled(app, "batteryhub-json.exe").ok_or("电量组件未安装（运行 npm run prepare:battery）。")?;
-    let mut child = runtime::hidden(exe).stdin(Stdio::null()).stdout(Stdio::piped()).spawn().map_err(|_| "电量组件无法启动。".to_string())?;
-    let mut stdout = child.stdout.take().ok_or("电量组件输出不可用。")?;
+    let native = lv999_battery::read_all();
+    let mut devices: Vec<Value> = native.iter().filter_map(|d| serde_json::to_value(d).ok()).collect();
+    if let Some(exe) = runtime::bundled(app, "batteryhub-json.exe") {
+        let covered = |d: &Value| {
+            let key = d["key"].as_str().unwrap_or("");
+            let name = d["name"].as_str().unwrap_or("").to_lowercase();
+            key.starts_with("logi:") || key.starts_with("bt:")
+                || native.iter().any(|n| { let own = n.name.to_lowercase(); !own.is_empty() && (name.contains(&own) || own.contains(&name)) })
+        };
+        if let Ok(extra) = read_batteryhub(exe) { devices.extend(extra.into_iter().filter(|d| !covered(d))); }
+    }
+    Ok(Value::Array(devices))
+}
+
+fn read_batteryhub(exe: std::path::PathBuf) -> Result<Vec<Value>, String> {
+    let mut child = runtime::hidden(exe).stdin(Stdio::null()).stdout(Stdio::piped()).spawn().map_err(|_| "BatteryHub could not start.".to_string())?;
+    let mut stdout = child.stdout.take().ok_or("BatteryHub output unavailable.")?;
     let (send, receive) = mpsc::channel();
     std::thread::spawn(move || { let mut buffer = Vec::new(); let _ = stdout.read_to_end(&mut buffer); let _ = send.send(buffer); });
     let output = match receive.recv_timeout(READ_TIMEOUT) {
         Ok(buffer) => { let _ = child.wait(); buffer }
-        Err(_) => { let _ = child.kill(); let _ = child.wait(); return Err("电量读取超时。".into()); }
+        Err(_) => { let _ = child.kill(); let _ = child.wait(); return Err("BatteryHub timed out.".into()); }
     };
-    let devices: Value = serde_json::from_slice(&output).map_err(|_| "电量组件返回了无法识别的数据。".to_string())?;
-    if devices.is_array() { Ok(devices) } else { Err("电量组件返回了无法识别的数据。".into()) }
+    match serde_json::from_slice(&output) { Ok(Value::Array(list)) => Ok(list), _ => Err("BatteryHub returned unreadable data.".into()) }
 }
 
 #[tauri::command]
