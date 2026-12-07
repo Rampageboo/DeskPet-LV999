@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "LV999",
-  "version": "0.2.0",
+  "productName": "DeskPet LV999",
+  "version": "0.3.0",
   "identifier": "com.rampageboo.lv999",
   "build": {
     "beforeDevCommand": "npm --prefix ../.. run dev:desktop",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "LV999",
+        "title": "DeskPet LV999",
         "width": 1200,
         "height": 820,
         "minWidth": 760,
@@ -32,7 +32,7 @@
       "requireSignedVersion": true,
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDYwRDAyRjk3MjI5QjNBQ0IKUldUTE9wc2lseS9RWUZ4c1E4bVFiYXZBRkhmTWZSL0VMN2xZdllnVjZ6c2svR3pQMXdNMTVpaUsK",
       "endpoints": [
-        "https://github.com/Rampageboo/LV999/releases/latest/download/latest.json"
+        "https://github.com/Rampageboo/DeskPet-LV999/releases/latest/download/latest.json"
       ],
       "windows": {
         "installMode": "passive"
@@ -57,7 +57,7 @@
       "nsis": {
         "installMode": "currentUser",
         "displayLanguageSelector": false,
-        "startMenuFolder": "LV999 Notion",
+        "startMenuFolder": "DeskPet LV999",
         "template": "installer/template.nsi"
       }
     }

@@ -54,7 +54,7 @@ fn main() {
             _ => {}
         })
         .build(context)
-        .expect("LV999 desktop could not start")
+        .expect("DeskPet LV999 could not start")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 shelf::stop(app);

@@ -1,8 +1,12 @@
-# LV999
+# DeskPet LV999
 
-Windows 上统一管理多个 Notion Workspace 的本地工具：一个 MCP 后端为 Claude Code 和 Codex 提供跨 Workspace 的读写与项目路由，一个 Tauri 桌面界面负责连接授权、项目映射、客户端配置、迁移预览与日志。
+Windows 桌宠，自带几样实用功能（0.3.0 起由 LV999 改名而来，原有安装会原地升级并保留数据）：
 
-> 状态：Milestone 1 开发中。两个测试 Workspace 已完成真实 OAuth、身份/搜索/页面读取及跨空间拒绝验证，页面浏览和群聊总览已实测。Windows CI 已通过 113 项测试，最终便携版已在本机打开。Notion 内容仍只读；真实路由变更、token 刷新/撤销、Claude 模型验收、独立无 Node 环境及其余 CRUD 仍待验证或实现。
+- **Notion 控制台**：统一管理多个 Notion Workspace，一个 MCP 后端为 Claude Code 和 Codex 提供跨 Workspace 的读写与项目路由；控制台从桌宠或托盘打开，后端只在需要时运行。
+- **设备电量**：蓝牙、Logitech 接收器和 ASUS ROG 接收器设备的电量，显示在桌宠面板和任务栏电量条上，低电量时桌宠提醒。
+- **文件架（LocalShelf）**：局域网内配对的电脑之间共享文件和文本；把文件拖到桌宠身上就上架。
+
+设计与进度：[docs/plans/2026-12-06-desk-pet-merge.md](docs/plans/2026-12-06-desk-pet-merge.md)、[电量读取](docs/plans/2026-12-06-battery-reader.md)。
 
 - 规格：[docs/spec.md](docs/spec.md)
 - 起步计划：[docs/plans/2026-11-16-bootstrap.md](docs/plans/2026-11-16-bootstrap.md)

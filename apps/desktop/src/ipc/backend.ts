@@ -21,7 +21,7 @@ export const cancelOAuth = () => invoke<Result<OAuthStatus>>('oauth_request', { 
 export const refreshOAuth = (workspaceId: string) => invoke<Result<WorkspaceView>>('oauth_request', { method: 'refresh_oauth', input: { workspace_id: workspaceId } });
 export const openNotionAuthorization = (url: string) => invoke<void>('open_notion_authorization', { url });
 export async function getSnapshot(): Promise<Snapshot> {
-  if (!('__TAURI_INTERNALS__' in window)) throw new Error('Desktop backend unavailable. Open the installed LV999 app to use native IPC.');
+  if (!('__TAURI_INTERNALS__' in window)) throw new Error('Desktop backend unavailable. Open the installed DeskPet LV999 app to use native IPC.');
   return invoke<Snapshot>('backend_snapshot');
 }
 export const verifyWorkspace = (workspaceId: string) => invoke<Result<WorkspaceView>>('verify_workspace', { workspaceId });

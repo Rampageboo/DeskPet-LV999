@@ -102,7 +102,7 @@ impl Backend {
             use std::os::windows::process::CommandExt;
             command.creation_flags(0x08000000);
         }
-        let mut child = command.spawn().map_err(|_| "Bundled backend could not start. Reinstall LV999.".to_string())?;
+        let mut child = command.spawn().map_err(|_| "Bundled backend could not start. Reinstall DeskPet LV999.".to_string())?;
         let input = child.stdin.take().ok_or("Backend input pipe unavailable.")?;
         let output = child.stdout.take().ok_or("Backend output pipe unavailable.")?;
         let (send, receive) = mpsc::channel();
@@ -223,7 +223,7 @@ pub fn open_notion_authorization(url: String) -> Result<(), String> {
     let mut command = Command::new(system.join("System32").join("rundll32.exe"));
     command.args(["url.dll,FileProtocolHandler", &url]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     #[cfg(windows)] { use std::os::windows::process::CommandExt; command.creation_flags(0x08000000); }
-    command.spawn().map(|_| ()).map_err(|_| "The browser could not be opened. Retry from LV999.".into())
+    command.spawn().map(|_| ()).map_err(|_| "The browser could not be opened. Retry from DeskPet LV999.".into())
 }
 
 #[tauri::command]

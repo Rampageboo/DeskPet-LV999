@@ -97,7 +97,7 @@ pub fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     let strip = CheckMenuItem::with_id(app, "taskbar", "任务栏电量条", true, crate::taskbar::enabled(app), None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&pet, &console, &strip, &PredefinedMenuItem::separator(app)?, &quit])?;
-    let mut builder = TrayIconBuilder::with_id("main-tray").tooltip("LV999").menu(&menu).show_menu_on_left_click(false)
+    let mut builder = TrayIconBuilder::with_id("main-tray").tooltip("DeskPet LV999").menu(&menu).show_menu_on_left_click(false)
         .on_menu_event(move |app, event| match event.id().as_ref() {
             "pet" => toggle_pet(app),
             "taskbar" => crate::taskbar::set_enabled(app, strip.is_checked().unwrap_or(true)),

@@ -15,7 +15,7 @@ pub fn desktop_settings(app:tauri::AppHandle,state:State<'_,DesktopState>)->Resu
 }
 #[tauri::command]
 pub fn set_autostart(app:tauri::AppHandle,enabled:bool)->Result<bool,String>{
- if enabled&&!installed(){return Err("Install LV999 before enabling Windows startup.".into());}
+ if enabled&&!installed(){return Err("Install DeskPet LV999 before enabling Windows startup.".into());}
  let manager=app.autolaunch();if enabled{manager.enable()}else{manager.disable()}.map_err(|_|"Windows startup registration failed.")?;
  let actual=manager.is_enabled().map_err(|_|"Windows startup status could not be verified.")?;if actual!=enabled{return Err("Windows startup change was not verified.".into());}Ok(actual)
 }
@@ -38,7 +38,7 @@ pub async fn check_app_update(app:tauri::AppHandle,state:State<'_,DesktopState>)
 }
 #[tauri::command]
 pub async fn install_app_update(app:tauri::AppHandle,state:State<'_,DesktopState>)->Result<Value,String>{
- if !installed(){return Err("Install LV999 before using automatic updates.".into());}
+ if !installed(){return Err("Install DeskPet LV999 before using automatic updates.".into());}
  let update=state.pending.lock().unwrap().take().ok_or("Check for an update first.")?;
  let shared=app.state::<SharedBackend>().inner().clone();let _hold=shared.hold();let owner=uuid::Uuid::new_v4().to_string();let lease_owner=owner.clone();let guard_backend=shared.clone();
  let ready=tauri::async_runtime::spawn_blocking(move||guard_backend.request("begin_app_update",json!({"owner":lease_owner,"desktop_pid":std::process::id()}))).await.map_err(|_|"Update guard failed.")??;

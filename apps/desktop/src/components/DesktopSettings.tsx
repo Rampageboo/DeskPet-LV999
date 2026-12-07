@@ -10,7 +10,7 @@ export function useDesktopFeatures(){
  return{info,error,busy,native,action};
 }
 export type DesktopFeatures=ReturnType<typeof useDesktopFeatures>;
-export function UpdateNotice({desktop,onOpen}:{desktop:DesktopFeatures;onOpen:()=>void}){return desktop.info?.update.phase==='available'?<div className="setup-banner"><span>LV999 {desktop.info.update.version} 可以更新了。</span><button onClick={onOpen}>查看更新</button></div>:null;}
+export function UpdateNotice({desktop,onOpen}:{desktop:DesktopFeatures;onOpen:()=>void}){return desktop.info?.update.phase==='available'?<div className="setup-banner"><span>DeskPet LV999 {desktop.info.update.version} 可以更新了。</span><button onClick={onOpen}>查看更新</button></div>:null;}
 export function DesktopSettings({desktop}:{desktop:DesktopFeatures}){
  const {info,error,busy,action}=desktop;if(!desktop.native)return <p>这些设置只在桌面应用里可用。</p>;
  if(!info)return <p role="status">{error??'正在读取设置…'}</p>;
