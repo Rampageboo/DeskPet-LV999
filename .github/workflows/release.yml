@@ -28,7 +28,6 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x # LocalShelf engine host
-      - run: rustup toolchain install 1.99 --profile minimal # BatteryHub reader needs a newer rustc
       - run: npm run build:bundle
       - run: npm run test:smoke
       - name: Build signed updater artifacts and draft release

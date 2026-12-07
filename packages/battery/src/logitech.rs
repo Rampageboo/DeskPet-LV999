@@ -10,7 +10,7 @@
 //! report `[0x10, index, 0x8F, sub id, address, code]`. Paired devices that are off or asleep answer with an error.
 use std::{collections::HashMap, sync::Mutex, time::{Duration, Instant}};
 use hidapi::{HidApi, HidDevice};
-use crate::{Device, Kind};
+use crate::{interface_of, Device, Kind};
 
 const VENDOR: u16 = 0x046D;
 const SHORT: u8 = 0x10;
@@ -77,14 +77,6 @@ fn channels(api: &HidApi) -> Vec<Channel> {
         if info.usage() == 2 { entry.0 = Some(device) } else { entry.1 = Some(device) }
     }
     groups.into_iter().filter_map(|(id, (long, short))| Some(Channel { id, long: long?, short })).collect()
-}
-
-/// `\\?\hid#vid_046d&pid_c53d&mi_02&col02#8&2681849&1&0001#{guid}` → `vid_046d&pid_c53d&mi_02#8&2681849&1`.
-fn interface_of(path: &str) -> String {
-    let parts: Vec<&str> = path.split('#').collect();
-    let hardware = parts.get(1).map(|p| p.split("&col").next().unwrap_or(p)).unwrap_or(path);
-    let instance = parts.get(2).map(|p| p.rsplit_once('&').map_or(*p, |(head, _)| head)).unwrap_or("");
-    format!("{hardware}#{instance}")
 }
 
 impl Channel {

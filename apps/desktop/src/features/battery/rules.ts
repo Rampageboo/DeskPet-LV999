@@ -1,5 +1,5 @@
 // Pure battery rules shared by the pet and the console.
-/** One device as printed by the bundled BatteryHub reader (`batteryhub-json`). */
+/** One device as read by the host (packages/battery). */
 export interface BatteryDevice {
   key: string; name: string; via: string;
   kind: 'mouse' | 'headset' | 'keyboard' | 'gamepad' | 'phone' | 'other';

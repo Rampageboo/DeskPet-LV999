@@ -13,7 +13,7 @@
 | 宿主 | LV999 的 Tauri 应用（Rust 外壳 + React 前端 + 随包 Node 后端） |
 | 桌宠 | 透明、无边框、置顶、不进任务栏的 `pet` 窗口（`apps/desktop/pet.html`）。启动时只显示桌宠 |
 | Notion | 原 LV999 主窗口，改为从桌宠或托盘打开的「控制台」；关闭只隐藏。Node 后端按需运行：随应用启动一次（准备 MCP 启动器、恢复中断的更新），控制台关闭且 5 分钟没有请求后停止（登录 Notion 进行中或安装更新时不停），下次打开控制台自动再启动。Claude / Codex 用的 MCP 进程是各自启动的，不受影响。开发时可用 `LV999_NOTION_IDLE_SECS` 缩短等待 |
-| 电量 | 自研读取器 `packages/battery`（蓝牙走 Windows、Logitech 走 HID++ 2.0），在应用进程内每 60 秒读一次，推送给所有窗口；见 `2026-12-06-battery-reader.md`。打包时若带上未修改的 BatteryHub（GPL-3.0），只用它补自研读不到的设备（目前是 ROG 接收器） |
+| 电量 | 自研读取器 `packages/battery`（蓝牙走 Windows、Logitech 走 HID++ 2.0、ASUS ROG 接收器按自己抓包得到的协议），在应用进程内每 60 秒读一次，推送给所有窗口；见 `2026-12-06-battery-reader.md`。不再使用 BatteryHub |
 | LocalShelf | `apps/shelf/`：`LocalShelf.Engine`（去掉 WPF 的引擎）+ `LocalShelf.Host`（`lv999-shelf.exe`，常驻后台进程）；界面是控制台里的 Shelf 页；协议与 0.1.6 兼容 |
 | 托盘 / 自启 / 更新 | 只保留 LV999 这一套 |
 
@@ -33,7 +33,7 @@
 
 ### 许可证边界
 
-BatteryHub 是 GPL-3.0，部分驱动来自 AGPL-3.0 项目。只以**独立进程**调用它的未修改程序，不复制它的源码进本仓库。随包放上它的许可证和对应源码地址（`runtime/batteryhub-NOTICE.txt`）。任务栏电量条（里程碑 3）按 Windows 文档自研，不参照它的实现代码。
+应用不再包含或调用 BatteryHub（GPL-3.0）。电量读取和任务栏电量条都是洁净室自研：只依据公开文档和我们自己的抓包，不参考 BatteryHub 或其他 GPL 项目的源码（规则见 `2026-12-06-battery-reader.md`）。
 
 ## 里程碑
 
@@ -41,7 +41,7 @@ BatteryHub 是 GPL-3.0，部分驱动来自 AGPL-3.0 项目。只以**独立进�
    - 桌宠窗口：拖动、单击开菜单、待机动画、位置记忆
    - 托盘：显示/隐藏桌宠、打开控制台、退出
    - 电量：每 60 秒读一次；桌宠菜单显示设备电量；低于 15% 且未充电时桌宠冒泡提醒（每次进入低电量只提醒一次）
-   - `npm run prepare:battery` 从固定版本源码编译 `batteryhub-json`（需要 Rust ≥ 1.99），`build:bundle` 包含这一步
+   - 电量读取在应用进程内（`packages/battery`），不需要额外的程序或工具链
    - 占位形象，不含任何 Silver Wolf 美术
 2. **LocalShelf 并入**（已完成，见上）
    - 把 `LocalShelf.exe` 的引擎拆成无界面模式，用本机 stdin/stdout JSON 协议与宿主通信（跟现有 Node 后端同一种方式）
@@ -65,5 +65,4 @@ BatteryHub 是 GPL-3.0，部分驱动来自 AGPL-3.0 项目。只以**独立进�
 ## 已知限制（里程碑 1）
 
 - 桌宠窗口透明区域仍会挡住其后面窗口的点击（窗口很小，暂不处理逐像素穿透）
-- 用专用接收器的设备能否读到，取决于 BatteryHub 的驱动；未在本机硬件上逐一验证
-- 同时运行 BatteryHub 本体时，两边会同时读设备，部分耳机读取时会切换模式，建议只留一个
+- 只支持已实现的设备家族（蓝牙、Logitech、ROG 接收器）；其他专用接收器要按同样方式加模块

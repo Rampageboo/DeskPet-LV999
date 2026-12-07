@@ -1,12 +1,14 @@
 //! Wireless device battery levels on Windows.
 //!
 //! Written from public documentation only (Microsoft device-property and Windows.Devices.Bluetooth docs,
-//! Logitech's published HID++ 2.0 feature descriptions). Each source is one module; add a module and register it
+//! Logitech's published HID++ 2.0 feature descriptions), plus our own USB captures where nothing is published (ASUS ROG).
+//! Each source is one module; add a module and register it
 //! in [`read_all`] to support another family of devices.
 #![cfg(windows)]
 
 mod bluetooth;
 mod logitech;
+mod rog;
 
 use serde::Serialize;
 
@@ -38,6 +40,7 @@ pub struct Device {
 pub fn read_all() -> Vec<Device> {
     let mut devices = Vec::new();
     devices.extend(logitech::read());
+    devices.extend(rog::read());
     devices.extend(bluetooth::read());
     devices
 }
@@ -52,4 +55,12 @@ pub(crate) fn kind_from_name(name: &str) -> Kind {
     else if has(&["keyboard", "keys"]) { Kind::Keyboard }
     else if has(&["phone", "iphone", "galaxy", "pixel"]) { Kind::Phone }
     else { Kind::Other }
+}
+
+/// `\\?\hid#vid_046d&pid_c53d&mi_02&col02#8&2681849&1&0001#{guid}` → `vid_046d&pid_c53d&mi_02#8&2681849&1`.
+pub(crate) fn interface_of(path: &str) -> String {
+    let parts: Vec<&str> = path.split('#').collect();
+    let hardware = parts.get(1).map(|p| p.split("&col").next().unwrap_or(p)).unwrap_or(path);
+    let instance = parts.get(2).map(|p| p.rsplit_once('&').map_or(*p, |(head, _)| head)).unwrap_or("");
+    format!("{hardware}#{instance}")
 }
