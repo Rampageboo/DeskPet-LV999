@@ -18,7 +18,7 @@ export function NotionOAuthDialog({ workspace, onClose, onConnected }: { workspa
         if (!reply.ok) { setFailure(reply.errors.join(' ')); return; }
         setStatus(reply.data);
         if (reply.data?.phase === 'complete' && !notified.current) { notified.current = true; await onConnected(); }
-      } catch { if (alive) setFailure('Backend unavailable. Restart LV999 and refresh before retrying.'); }
+      } catch { if (alive) setFailure('Backend unavailable. Restart DeskPet LV999 and refresh before retrying.'); }
     }
     void update(); const timer = setInterval(() => void update(), 1500);
     return () => { alive = false; clearInterval(timer); dialog.current?.close(); };
@@ -30,7 +30,7 @@ export function NotionOAuthDialog({ workspace, onClose, onConnected }: { workspa
     const secret = field.value; field.value = ''; setBusy(true); setFailure(null);
     try { const reply = await configureOAuth({ client_id: clientId, ...(secret.trim() ? { client_secret: secret } : {}) });
       if (reply.ok) { setStatus(reply.data); setEditing(false); } else setFailure(`${reply.code}: ${reply.errors.join(' ')}`);
-    } catch { setFailure('OAuth settings result is unknown. Restart LV999 and check the settings before retrying.'); }
+    } catch { setFailure('OAuth settings result is unknown. Restart DeskPet LV999 and check the settings before retrying.'); }
     finally { setBusy(false); }
   }
   async function authorize(event: FormEvent<HTMLFormElement>) {
@@ -47,7 +47,7 @@ export function NotionOAuthDialog({ workspace, onClose, onConnected }: { workspa
   async function close() {
     if (busy || status?.phase === 'exchanging') return;
     if (active) { setBusy(true); try { const reply = await cancelOAuth(); if (!reply.ok) { setFailure(reply.errors.join(' ')); return; } }
-      catch { setFailure('Could not confirm cancellation. Keep LV999 open and retry.'); return; } finally { setBusy(false); } }
+      catch { setFailure('Could not confirm cancellation. Keep DeskPet LV999 open and retry.'); return; } finally { setBusy(false); } }
     onClose();
   }
   return <dialog ref={dialog} className="connection-dialog" aria-labelledby="oauth-title" onCancel={event => { event.preventDefault(); void close(); }}>
@@ -63,7 +63,7 @@ export function NotionOAuthDialog({ workspace, onClose, onConnected }: { workspa
       </form> : <p className="field-hint">OAuth app configured. <button className="text-button" disabled={busy || active} onClick={() => setEditing(true)}>Edit OAuth app</button></p>}
       {status.configured ? <form onSubmit={authorize} autoComplete="off">
         <label className="form-field">Connection<select aria-label="Connection role" value={accessRole} disabled={busy||active||Boolean(workspace)} onChange={e=>{setAccessRole(e.target.value as 'source'|'target');if(e.target.value==='source')setEnvironment('production');}}><option value="target">Target Workspace</option><option value="source">Vibecode · read-only source</option></select></label>
-        {accessRole==='source'?<p className="notice">Source content cannot be edited or deleted through LV999. The Notion OAuth app itself may still request broader capabilities.</p>:null}
+        {accessRole==='source'?<p className="notice">Source content cannot be edited or deleted through DeskPet LV999. The Notion OAuth app itself may still request broader capabilities.</p>:null}
         <label className="form-field">Environment<select aria-label="OAuth environment" value={environment} disabled={busy||active||Boolean(workspace)||accessRole==='source'} onChange={e=>setEnvironment(e.target.value as WorkspaceEnvironmentId)}><option value="production">Production</option><option value="test">Test</option></select></label>
         {environment==='production'?<label className="form-field">Expected Notion Workspace name<input name="expected_workspace_name" required maxLength={200} defaultValue={workspace?.verified_name??''} disabled={busy||active}/></label>:null}
         {workspace ? <p>Choose this exact Workspace in Notion. A different Workspace will be rejected.</p> : <label className="form-field">Display name <span className="field-hint">Optional · defaults to the Notion workspace name</span><input name="oauth_label" maxLength={80} disabled={busy || active} /></label>}

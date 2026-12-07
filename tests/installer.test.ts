@@ -3,7 +3,9 @@ import { expect, it } from 'vitest';
 const config = JSON.parse(readFileSync('apps/desktop/src-tauri/tauri.conf.json', 'utf8'));
 const template = readFileSync('apps/desktop/src-tauri/installer/template.nsi', 'utf8');
 it('keeps legacy LV999 installation and registry identity separate from the new display name', () => {
-  expect(config.productName).toBe('LV999');
+  expect(config.productName).toBe('DeskPet LV999');
+  // The executable is named after the Cargo binary, so the rename keeps existing shortcuts and autostart valid.
+  expect(config.mainBinaryName).toBeUndefined();
   expect(config.identifier).toBe('com.rampageboo.lv999');
   expect(config.bundle.windows.nsis.template).toBe('installer/template.nsi');
   expect(template).toContain('Uninstall\\${BUNDLEID}');
@@ -21,8 +23,9 @@ it('never recursively deletes user data during uninstall and isolates shortcuts'
 });
 it('packages the runtime and uses only the new signed updater channel', () => {
   expect(config.bundle.resources).toEqual({ 'runtime/': 'runtime/' });
-  expect(config.plugins.updater.endpoints).toEqual(['https://github.com/Rampageboo/LV999/releases/latest/download/latest.json']);
+  expect(config.plugins.updater.endpoints).toEqual(['https://github.com/Rampageboo/DeskPet-LV999/releases/latest/download/latest.json']);
   expect(Buffer.from(config.plugins.updater.pubkey, 'base64').toString()).toContain('minisign public key');
+  expect(config.plugins.updater.requireSignedVersion).toBe(true);
   const root = JSON.parse(readFileSync('package.json', 'utf8'));
   expect(root.version).toBe(config.version);
   expect(root.dependencies['@modelcontextprotocol/server']).toMatch(/^2\./);

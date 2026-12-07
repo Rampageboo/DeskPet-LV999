@@ -46,9 +46,10 @@ export class Service {
   previewClientConfig(input:unknown){return this.clients.previewApply(input);}
   applyClientConfig(input:unknown){return this.clients.apply(input);}
   testClient(input: unknown) { return this.clients.test(input); }
-  async initialize() {
+  /** `announce` is false when the desktop restarts its on-demand backend, so the activity log stays meaningful. */
+  async initialize(announce = true) {
     this.vaultReady = await this.vault.probe();
-    this.store.log({ level: 'info', action: 'Backend started', workspace_id: null, code: 'OK' });
+    if (announce) this.store.log({ level: 'info', action: 'Backend started', workspace_id: null, code: 'OK' });
   }
   private assertAllowedWorkspace(name: string,id?:string,role?:'source'|'target') {
     if(projectNameLookup(name)==='honour')throw new DomainError('PROTECTED_WORKSPACE','Honour remains protected.');

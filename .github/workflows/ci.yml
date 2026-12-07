@@ -23,6 +23,10 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run check:public
       - run: npm test
+      - run: npm run test:battery
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x # LocalShelf engine host
       - run: npm run build:bundle
       - name: Inspect runner vault availability
         shell: pwsh
@@ -48,6 +52,20 @@ jobs:
           @{ commit = $lvCommit; run_id = $env:GITHUB_RUN_ID; platform = 'windows-x64'; preview = $true } |
             ConvertTo-Json | Set-Content -LiteralPath "$lvStage/build-info.json" -Encoding utf8NoBOM
           $lvHashes = Get-ChildItem -LiteralPath $lvStage -Recurse -File | ForEach-Object {
+            $lvRelative = [IO.Path]::GetRelativePath($lvStage, $_.FullName).Replace('\', '/')
+            "$( (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() )  $lvRelative"
+          }
+          $lvHashes | Set-Content -LiteralPath "$lvStage/SHA256SUMS.txt" -Encoding utf8NoBOM
+      - name: Build update acceptance bootstrap
+        if: github.head_ref == 'codex/updates-autostart'
+        shell: pwsh
+        run: |
+          node scripts/tauri.mjs build --bundles nsis --config src-tauri/tauri.bootstrap.conf.json
+          if ($LASTEXITCODE -ne 0) { throw 'Update bootstrap build failed' }
+          $lvStage = Join-Path $env:RUNNER_TEMP 'lv999-ci'
+          New-Item -ItemType Directory -Force -Path "$lvStage/bootstrap" | Out-Null
+          Copy-Item -LiteralPath 'apps/desktop/src-tauri/target/release/bundle/nsis/LV999_0.1.9_x64-setup.exe' -Destination "$lvStage/bootstrap"
+          $lvHashes = Get-ChildItem -LiteralPath $lvStage -Recurse -File | Where-Object { $_.Name -ne 'SHA256SUMS.txt' } | ForEach-Object {
             $lvRelative = [IO.Path]::GetRelativePath($lvStage, $_.FullName).Replace('\', '/')
             "$( (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() )  $lvRelative"
           }

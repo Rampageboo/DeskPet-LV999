@@ -1,6 +1,6 @@
 {
   "name": "lv999",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -11,7 +11,7 @@
     "dev:desktop": "node scripts/build-server.mjs && npm run prepare:runtime && npm run dev",
     "desktop": "node scripts/tauri.mjs dev",
     "build": "npm run typecheck && node scripts/build-server.mjs && vite build --config apps/desktop/vite.config.ts",
-    "build:bundle": "npm run build && npm run prepare:runtime",
+    "build:bundle": "npm run build && npm run prepare:runtime && npm run prepare:shelf",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:smoke": "node scripts/smoke.mjs",
@@ -21,6 +21,10 @@
     "test:clients-native": "node scripts/client-probe.mjs",
     "check:public": "node scripts/check-public-repo.mjs",
     "prepare:runtime": "node scripts/prepare-runtime.mjs",
+    "prepare:shelf": "node scripts/prepare-shelf.mjs",
+    "test:battery": "cargo test --manifest-path packages/battery/Cargo.toml",
+    "probe:battery": "cargo run -q --manifest-path packages/battery/Cargo.toml --example probe",
+    "test:shelf": "dotnet build apps/shelf/LocalShelf.Host --nologo -v q && dotnet run --project apps/shelf/LocalShelf.Smoke -c Release && node scripts/shelf-e2e.mjs",
     "package:desktop": "node scripts/tauri.mjs build --bundles nsis",
     "cli": "node dist/server/backend.mjs cli",
     "mcp": "node dist/server/backend.mjs mcp"
@@ -30,6 +34,9 @@
     "@modelcontextprotocol/server": "2.4.0",
     "@notionhq/client": "5.31.1",
     "@tauri-apps/api": "2.12.4",
+    "@tauri-apps/plugin-clipboard-manager": "2.5.0",
+    "@tauri-apps/plugin-dialog": "2.8.4",
+    "@tauri-apps/plugin-opener": "2.7.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "smol-toml": "1.9.1",

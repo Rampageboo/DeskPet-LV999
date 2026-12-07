@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "taskbar-capability",
+  "description": "Taskbar battery strip: listens for battery and theme updates; sizing and opening the pet go through typed app commands.",
+  "windows": ["taskbar"],
+  "permissions": ["core:default"]
+}

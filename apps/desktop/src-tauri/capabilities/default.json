@@ -1,7 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main-capability",
-  "description": "Local LV999 main window and typed management commands. No shell, filesystem or network plugins.",
+  "description": "Local LV999 console window and typed management commands. File pickers, clipboard writes and reveal-in-folder for the shelf; no shell, filesystem or network plugins.",
   "windows": ["main"],
-  "permissions": ["core:default","core:window:allow-minimize","core:window:allow-toggle-maximize","core:window:allow-close","core:window:allow-start-dragging","core:window:allow-is-maximized"]
+  "permissions": ["core:default","core:window:allow-minimize","core:window:allow-toggle-maximize","core:window:allow-close","core:window:allow-start-dragging","core:window:allow-is-maximized",
+    "dialog:allow-open","clipboard-manager:allow-write-text","clipboard-manager:allow-write-image","clipboard-manager:allow-read-text","opener:allow-reveal-item-in-dir"]
 }

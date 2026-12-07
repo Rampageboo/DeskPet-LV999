@@ -34,7 +34,7 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (message.type() === 'error' || message.type() === 'warning') errors.push(message.text()); });
   await page.getByText('Running', { exact: true }).waitFor({ timeout: 15000 });
-  assert.equal(await page.title(), 'LV999');
+  assert.equal(await page.title(), 'DeskPet LV999');
   const snapshot = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('backend_snapshot'));
   backendPid = snapshot.backend.pid;
   assert.equal(snapshot.backend.node, 'v26.13.1');

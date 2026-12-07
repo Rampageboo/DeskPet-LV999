@@ -16,7 +16,7 @@ export function Workspaces({ data, refresh }: { data: Snapshot; refresh: () => P
   async function verify(id: string) {
     setBusy(id); setMessage(null); setWarnings([]);
     try { const response = await verifyWorkspace(id); setMessage(response.ok ? 'Workspace identity and read access verified.' : `${response.code}: ${response.errors.join(' ')}`); setWarnings(response.warnings); await refresh(); }
-    catch { setMessage('Backend unavailable. Restart LV999 to retry.'); } finally { setBusy(null); }
+    catch { setMessage('Backend unavailable. Restart DeskPet LV999 to retry.'); } finally { setBusy(null); }
   }
   async function renew(id: string) {
     setBusy(id); setMessage(null); setWarnings([]);
@@ -39,7 +39,7 @@ export function Workspaces({ data, refresh }: { data: Snapshot; refresh: () => P
         setFailure(`${response.code}: ${response.errors.join(' ')}`);
         if (response.code === 'CREDENTIAL_STATE_UNCERTAIN') await refresh();
       }
-    } catch { setFailure('The backend response was not received. Restart LV999 and refresh before retrying; the save result is unknown.'); }
+    } catch { setFailure('The backend response was not received. Restart DeskPet LV999 and refresh before retrying; the save result is unknown.'); }
     finally { setBusy(null); }
   }
   return <><div className="section-toolbar">

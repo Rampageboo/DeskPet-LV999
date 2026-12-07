@@ -25,6 +25,9 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run check:public
       - run: npm test
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x # LocalShelf engine host
       - run: npm run build:bundle
       - run: npm run test:smoke
       - name: Build signed updater artifacts and draft release
@@ -36,8 +39,8 @@ jobs:
         with:
           projectPath: apps/desktop
           tagName: ${{ github.ref_name }}
-          releaseName: LV999 ${{ github.ref_name }}
-          releaseBody: "LV999 preview: multi-Workspace Notion access through one MCP backend, project routing and message boards, and verified migration captures. Migration execution and clean-install acceptance are still in progress. Unsigned installer; Windows SmartScreen may warn."
+          releaseName: DeskPet LV999 ${{ github.ref_name }}
+          releaseBody: "DeskPet LV999 0.3: LV999 becomes a desktop pet. The Notion console opens from the pet or tray, and its backend runs only while needed. New: wireless battery levels for Bluetooth, Logitech and ASUS ROG receiver devices in the pet and on a taskbar strip, and LocalShelf (LAN file shelf) built in; drop files on the pet to share them. Existing LV999 installs update in place and keep their data. Signed updater packages are verified by the app before installation. The Windows installer has no Authenticode certificate; Windows SmartScreen may warn."
           # Draft so the Owner reviews assets before publishing. Not a prerelease:
           # the in-app updater reads releases/latest, which skips prereleases.
           releaseDraft: true
