@@ -29,6 +29,13 @@ jobs:
         with:
           dotnet-version: 8.0.x # LocalShelf engine host
       - run: npm run build:bundle
+      # A cold runner can take longer than the backend's 45 s vault probe to start PowerShell's CLR; warm it first (same as CI).
+      - name: Warm up the runner credential vault
+        shell: pwsh
+        timeout-minutes: 2
+        run: |
+          '{"operation":"probe"}' | & "$env:SystemRoot/System32/WindowsPowerShell/v1.0/powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/credential-vault.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Credential probe process failed' }
       - run: npm run test:smoke
       - name: Build signed updater artifacts and draft release
         uses: tauri-apps/tauri-action@action-v1.0.0
