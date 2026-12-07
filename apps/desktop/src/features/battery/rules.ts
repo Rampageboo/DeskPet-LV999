@@ -20,15 +20,21 @@ export const kindIcon: Record<BatteryDevice['kind'], string> = {
 export const levelText = (d: BatteryDevice) =>
   d.percent >= 0 ? `${d.percent}%` : d.level || '未知';
 
+/** Devices without a percentage still report a coarse level ("full", "good", "low", "critical"). */
+const coarseLow = (d: BatteryDevice) => d.level === 'low' || d.level === 'critical';
+
 export const isLow = (d: BatteryDevice) =>
-  d.connected && !d.charging && d.percent >= 0 && d.percent <= LOW_PERCENT;
+  d.connected && !d.charging && (d.percent >= 0 ? d.percent <= LOW_PERCENT : coarseLow(d));
+
+const recovered = (d: BatteryDevice) =>
+  d.charging || (d.percent >= 0 ? d.percent > REARM_PERCENT : d.level === 'good' || d.level === 'full');
 
 /** Devices that just became low. `warned` keeps keys already announced until they recover. */
 export function newlyLow(devices: BatteryDevice[], warned: Set<string>): BatteryDevice[] {
   const fresh: BatteryDevice[] = [];
   for (const d of devices) {
     if (isLow(d)) { if (!warned.has(d.key)) { warned.add(d.key); fresh.push(d); } }
-    else if (d.charging || d.percent > REARM_PERCENT) warned.delete(d.key);
+    else if (recovered(d)) warned.delete(d.key);
   }
   return fresh;
 }

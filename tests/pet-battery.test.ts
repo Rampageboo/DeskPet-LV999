@@ -13,6 +13,9 @@ describe('pet battery rules', () => {
     expect(isLow(device({ percent: 5, charging: true }))).toBe(false);
     expect(isLow(device({ percent: 5, connected: false }))).toBe(false);
     expect(isLow(device({ percent: -1 }))).toBe(false);
+    expect(isLow(device({ percent: -1, level: 'low' }))).toBe(true);
+    expect(isLow(device({ percent: -1, level: 'critical', charging: true }))).toBe(false);
+    expect(isLow(device({ percent: -1, level: 'good' }))).toBe(false);
   });
 
   it('announces a low device once until it charges or climbs above 20%', () => {
@@ -23,6 +26,14 @@ describe('pet battery rules', () => {
     expect(newlyLow([device({ percent: 12 })], warned)).toHaveLength(0);
     newlyLow([device({ percent: 12, charging: true })], warned);
     expect(newlyLow([device({ percent: 12 })], warned)).toHaveLength(1);
+  });
+
+  it('warns once for a coarse low level until it reports good or full again', () => {
+    const warned = new Set<string>();
+    expect(newlyLow([device({ percent: -1, level: 'low' })], warned)).toHaveLength(1);
+    expect(newlyLow([device({ percent: -1, level: 'critical' })], warned)).toHaveLength(0);
+    newlyLow([device({ percent: -1, level: 'good' })], warned);
+    expect(newlyLow([device({ percent: -1, level: 'low' })], warned)).toHaveLength(1);
   });
 
   it('picks the weakest connected device with a known level', () => {

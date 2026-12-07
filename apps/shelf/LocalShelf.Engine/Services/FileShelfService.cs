@@ -115,6 +115,8 @@ public sealed class FileShelfService
                     break;
                 }
 
+                // The snapshot is still open without sharing; close it before deleting it for the retry.
+                await output.DisposeAsync();
                 File.Delete(tempPath);
                 await Task.Delay(500, cancellationToken);
             }
