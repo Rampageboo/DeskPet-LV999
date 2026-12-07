@@ -123,7 +123,7 @@ impl Backend {
         }
         // Identity + read probe + vault round-trip + compensation each have bounded waits.
         let timeout = if matches!(method, "execute_mutation" | "prepare_mutation" | "content_read" | "setup_message_board") { 180 }
-            else if matches!(method, "connect_workspace" | "reauthorize_workspace" | "test_client" | "refresh_oauth" | "shutdown_agents") { 120 } else { 60 };
+            else if matches!(method, "connect_workspace" | "reauthorize_workspace" | "test_client" | "refresh_oauth") { 120 } else { 60 };
         let Ok(line) = self.output.recv_timeout(Duration::from_secs(timeout)) else {
             self.broken = true;
             return Err("Backend response timed out. The operation result is unknown; refresh before retrying.".into());
