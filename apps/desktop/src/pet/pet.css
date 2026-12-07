@@ -27,6 +27,9 @@ html, body.pet-body { margin: 0; background: transparent; overflow: hidden; font
 .pet-badge { position: absolute; right: -10px; top: 18px; z-index: 1; padding: 2px 7px; border-radius: 10px; background: #fffffff0; color: #2a2440; font-size: 11px; font-variant-numeric: tabular-nums; box-shadow: 0 2px 6px #0003; pointer-events: none; }
 .pet-badge.low { background: #ffe3df; color: #b3261e; }
 .creature { width: 100%; height: 100%; overflow: visible; }
+/* Character-pack frames: feet on the bottom edge, centred, never stretched. */
+.sprite { display: block; width: 100%; height: 100%; object-fit: contain; object-position: center bottom; pointer-events: none; }
+.pet-body-wrap.dropping .sprite { filter: drop-shadow(0 0 10px #8fd3ff); }
 .creature .shadow { fill: #0000002a; }
 .creature .body { fill: #f2eefb; stroke: #5c4d8c; stroke-width: 2.5; }
 .creature .hood { fill: #7a63c9; }

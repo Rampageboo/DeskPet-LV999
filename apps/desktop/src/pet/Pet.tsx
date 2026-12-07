@@ -7,6 +7,8 @@ import { isLow, kindIcon, levelText, newlyLow, weakest } from '../features/batte
 import { refreshBattery, useBattery } from '../features/battery/useBattery.js';
 import { publish } from '../features/shelf/api.js';
 import { useShelf } from '../features/shelf/useShelf.js';
+import { currentState, type Look, type PetState } from './look.js';
+import { Sprite } from './Sprite.js';
 
 type Mood = 'idle' | 'happy' | 'sleepy' | 'worried';
 type Panel = null | 'menu' | 'battery';
@@ -14,6 +16,8 @@ type Panel = null | 'menu' | 'battery';
 const native = '__TAURI_INTERNALS__' in window;
 const SLEEP_AFTER = 5 * 60_000;
 const DRAG_THRESHOLD = 4;
+/** A drag counts as finished once the window stops moving for this long. */
+const DRAG_SETTLE = 250;
 const greetings = ['在呢～', '今天也要加油', '摸摸头？', '有事叫我', '嘿嘿'];
 
 export function Pet() {
@@ -26,6 +30,12 @@ export function Pet() {
   const lastTouch = useRef(Date.now());
   const bubbleTimer = useRef<number | undefined>(undefined);
   const press = useRef<{ x: number; y: number; dragging: boolean } | null>(null);
+  // Character pack (null: built-in placeholder) and what it is doing on top of the mood.
+  const [look, setLook] = useState<Look | null>(null);
+  const [oneShot, setOneShot] = useState<PetState | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const dragTimer = useRef<number | undefined>(undefined);
+  const play = useCallback((state: PetState) => setOneShot(state), []);
 
   const say = useCallback((text: string, ms = 4000) => {
     setBubble(text);
@@ -37,6 +47,33 @@ export function Pet() {
     lastTouch.current = Date.now();
     setMood(m => (m === 'sleepy' ? 'idle' : m));
   }, []);
+
+  // The look comes from the host and changes from the tray menu.
+  useEffect(() => {
+    if (!native) return;
+    void invoke<Look | null>('pet_look').then(setLook).catch(() => setLook(null));
+    const offLook = listen<Look | null>('pet://look', ({ payload }) => { setOneShot(null); setLook(payload); });
+    const offSay = listen<string>('pet://say', ({ payload }) => { setMood('worried'); say(payload, 8000); });
+    return () => { void offLook.then(stop => stop()); void offSay.then(stop => stop()); };
+  }, [say]);
+
+  // A drag ends when the window stops moving; the pet then lands.
+  const endDragSoon = useCallback((ms: number) => {
+    window.clearTimeout(dragTimer.current);
+    dragTimer.current = window.setTimeout(() => { setDragging(false); setOneShot('land'); }, ms);
+  }, []);
+  useEffect(() => {
+    if (!native || !dragging) return;
+    const off = getCurrentWindow().onMoved(() => endDragSoon(DRAG_SETTLE));
+    return () => { void off.then(stop => stop()); };
+  }, [dragging, endDragSoon]);
+
+  // Now and then, an idle pet fidgets.
+  useEffect(() => {
+    if (!look || mood !== 'idle' || oneShot || dragging) return;
+    const id = window.setTimeout(() => setOneShot('fidget'), 20_000 + Math.random() * 25_000);
+    return () => window.clearTimeout(id);
+  }, [look, mood, oneShot, dragging]);
 
   // Battery readings are pushed by the host. A low device makes the pet worried and announces it once per low episode.
   const battery = useBattery();
@@ -65,11 +102,12 @@ export function Pet() {
       touch();
       if (!shelfReady) { say('文件架还没准备好'); return; }
       setMood('happy');
+      play('happy');
       say(`放上文件架：${payload.paths.length} 项`);
       void publish(payload.paths).catch(e => { setMood('worried'); say(String(e), 6000); });
     });
     return () => { void off.then(stop => stop()); };
-  }, [shelfReady, say, touch]);
+  }, [shelfReady, say, touch, play]);
 
   // The taskbar strip opens the battery panel through the host.
   useEffect(() => {
@@ -116,6 +154,9 @@ export function Pet() {
     if (Math.abs(e.screenX - p.x) + Math.abs(e.screenY - p.y) > DRAG_THRESHOLD) {
       p.dragging = true;
       setPanel(null);
+      setDragging(true);
+      // If the window never moves (a press without travel), still end the drag.
+      endDragSoon(600);
       void getCurrentWindow().startDragging();
     }
   }
@@ -124,11 +165,13 @@ export function Pet() {
     press.current = null;
     if (!p || p.dragging) return;
     touch();
+    play('poke');
     setPanel(v => (v ? null : 'menu'));
   }
   function onDoubleClick() {
     touch();
     setMood('happy');
+    play('happy');
     say(greetings[Math.floor(Math.random() * greetings.length)]);
     window.setTimeout(() => setMood(m => (m === 'happy' ? 'idle' : m)), 1600);
   }
@@ -174,11 +217,13 @@ export function Pet() {
           </div>
         ) : bubble ? <div className="pet-bubble" role="status">{bubble}</div> : null}
       </div>
-      <div className={`pet-body-wrap${dropping ? ' dropping' : ''}`}
+      <div className={`pet-body-wrap${dropping ? ' dropping' : ''}`} style={look ? { width: look.width, height: look.height } : undefined}
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
         onDoubleClick={onDoubleClick} onContextMenu={e => { e.preventDefault(); touch(); setPanel('menu'); }}>
         {low ? <div className={`pet-badge ${isLow(low) ? 'low' : ''}`}>{kindIcon[low.kind]} {low.charging ? '⚡' : ''}{low.percent}%</div> : null}
-        <Creature mood={mood} blink={blink} />
+        {look
+          ? <Sprite look={look} state={currentState(mood, oneShot, dragging)} onDone={() => setOneShot(null)} />
+          : <Creature mood={mood} blink={blink} />}
       </div>
     </div>
   );

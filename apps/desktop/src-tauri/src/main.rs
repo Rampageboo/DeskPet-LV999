@@ -3,6 +3,7 @@
 // a new feature adds its module here, its commands to the handler list, and its UI under src/features/.
 mod battery;
 mod desktop;
+mod look;
 mod notion;
 mod pet;
 mod runtime;
@@ -22,6 +23,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_opener::init())
+        .register_uri_scheme_protocol(look::SCHEME, look::serve)
         .setup(|app| {
             let automatic = std::fs::read(app.path().app_local_data_dir()?.join("desktop-settings.json")).ok()
                 .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
@@ -32,6 +34,7 @@ fn main() {
             shelf::setup(app.handle());
             battery::setup(app.handle());
             taskbar::setup(app.handle())?;
+            look::setup(app.handle());
             pet::create_tray(app.handle())?;
             pet::create_pet_window(app.handle())?;
             Ok(())
@@ -44,7 +47,7 @@ fn main() {
             desktop::install_app_update,
             battery::battery_snapshot, battery::battery_refresh,
             shelf::shelf_status, shelf::shelf_request,
-            pet::show_console, pet::quit_app, pet::pet_expand, pet::pet_open,
+            pet::show_console, pet::quit_app, pet::pet_expand, pet::pet_open, look::pet_look,
             taskbar::taskbar_fit, taskbar::taskbar_theme,
         ])
         .on_window_event(|window, event| match event {
