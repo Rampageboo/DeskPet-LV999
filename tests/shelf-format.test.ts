@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { formatBytes, formatPairCode, groupFingerprint, timeLeft, translateStatus } from '../apps/desktop/src/features/shelf/format.js';
+import { filterShelfItems, formatBytes, formatPairCode, groupFingerprint, shelfError, timeLeft, transferProgress, translateStatus, validRetention } from '../apps/desktop/src/features/shelf/format.js';
+import type { ShelfItem } from '../apps/desktop/src/features/shelf/api.js';
 
 describe('shelf display helpers', () => {
   it('formats sizes with one decimal under 100 and none above', () => {
@@ -27,5 +28,34 @@ describe('shelf display helpers', () => {
   it('translates known engine statuses and passes others through', () => {
     expect(translateStatus('Verified')).toBe('已完成并校验');
     expect(translateStatus('Something new')).toBe('Something new');
+  });
+
+  it('handles unavailable measurements, malformed preferences and progress safely', () => {
+    expect(formatBytes(Number.NaN)).toBe('—');
+    expect(formatBytes(-1)).toBe('—');
+    expect(transferProgress(Number.NaN)).toBe(0);
+    expect(transferProgress(2)).toBe(1);
+    expect(transferProgress(-0.1)).toBe(0);
+    expect(validRetention('old-value')).toBe('15m');
+    expect(validRetention('1d')).toBe('1d');
+  });
+
+  it('filters names and kinds and sorts a copy without reordering engine state', () => {
+    const items: ShelfItem[] = [
+      { id: 'a', name: 'Photo 10.png', kind: 'file', size: 30, sharedAt: '2026-12-06T10:00:00Z', expiresAt: '' },
+      { id: 'b', name: 'photo 2.png', kind: 'file', size: 10, sharedAt: '2026-12-06T11:00:00Z', expiresAt: '' },
+      { id: 'c', name: 'Photo Folder', kind: 'folder', size: 20, sharedAt: '2026-12-06T12:00:00Z', expiresAt: '' },
+    ];
+    expect(filterShelfItems(items, ' PHOTO ', 'file', 'name').map(item => item.id)).toEqual(['b', 'a']);
+    expect(filterShelfItems(items, '', 'all', 'size').map(item => item.id)).toEqual(['a', 'c', 'b']);
+    expect(filterShelfItems(items, '', 'folder', 'newest').map(item => item.id)).toEqual(['c']);
+    expect(filterShelfItems(items, 'missing', 'all', 'newest')).toEqual([]);
+    expect(items.map(item => item.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('shows useful localized errors without rendering arbitrary objects', () => {
+    expect(shelfError(new Error('That computer is no longer visible. Refresh and try again.'))).toContain('刷新');
+    expect(shelfError({ message: '磁盘空间不足' })).toBe('磁盘空间不足');
+    expect(shelfError({ internal: 'detail' })).toBe('操作未完成，请稍后重试。');
   });
 });

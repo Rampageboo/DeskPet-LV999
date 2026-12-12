@@ -24,13 +24,14 @@ export function ProjectRouteDialog({ workspaces, routes, route, busy, failure, o
   }
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (busy || !root || root.workspace_id !== workspace) return;
-    void onSave({ project_key: key, name, workspace_id: workspace, root_page_id: root.id, expected_revision: route?.revision ?? 0 });
+    if (busy || !root || !root.root_eligible || !workspaces.some(w=>w.id===workspace) || root.workspace_id !== workspace) return;
+    void onSave({ project_key: key.trim(), name:name.trim(), workspace_id: workspace, root_page_id: root.id, expected_revision: route?.revision ?? 0 });
   }
   return <dialog ref={dialog} className="connection-dialog routing-dialog" aria-labelledby="route-title" onKeyDown={keepFocus}
     onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
     <form onSubmit={submit}>
       <h2 id="route-title">{route ? 'Edit project mapping' : 'Add project mapping'}</h2>
+      <p className="field-hint">项目 key 用于 AI 精确定位。先检查页面，再选择 Use as project root；保存仅更新本地路由。</p>
       <fieldset disabled={busy} className="route-fields"><label className="form-field">Project key<input aria-label="Project key" value={key} required maxLength={32}
         pattern={'[A-Za-z][A-Za-z0-9_\\-]{0,31}'} readOnly={Boolean(route)} autoFocus onChange={event => setKey(event.target.value)} /></label>
         <label className="form-field">Project name<input aria-label="Project name" value={name} required maxLength={80} onChange={event => setName(event.target.value)} /></label>
@@ -49,7 +50,7 @@ export function ProjectRouteDialog({ workspaces, routes, route, busy, failure, o
       {failure ? <p role="alert" className="form-error">{failure}</p> : null}
       {busy ? <p role="status">Validating the exact workspace and root page, then saving the local mapping…</p> : null}
       <div className="dialog-actions"><button type="button" disabled={busy} onClick={onClose}>Cancel</button>
-        <button type="submit" className="primary" disabled={busy || !root || root.workspace_id !== workspace}>Save mapping</button></div>
+        <button type="submit" className="primary" disabled={busy || !key.trim() || !name.trim() || !root?.root_eligible || root.workspace_id !== workspace || !workspaces.some(w=>w.id===workspace)}>Save mapping</button></div>
     </form>
   </dialog>;
 }

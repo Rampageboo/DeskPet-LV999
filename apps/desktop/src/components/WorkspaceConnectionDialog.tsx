@@ -24,11 +24,11 @@ export function WorkspaceConnectionDialog({ workspace, busy, failure, onClose, o
     const form = event.currentTarget;
     const tokenInput = form.elements.namedItem('connection_token') as HTMLInputElement;
     const labelInput = form.elements.namedItem('display_name') as HTMLInputElement | null;
-    const token = tokenInput.value;
+    const token = tokenInput.value.trim();
     // Uncontrolled password field: never place a token in React state, storage or feedback.
     tokenInput.value = '';
     const expected=(form.elements.namedItem('expected_workspace_name') as HTMLInputElement|null)?.value.trim();
-    void onSubmit(labelInput?.value ?? '', token,environment,expected||undefined,accessRole);
+    void onSubmit(labelInput?.value.trim() ?? '', token,environment,expected||undefined,accessRole);
   }
 
   function keepFocus(event: KeyboardEvent<HTMLDialogElement>) {
@@ -58,7 +58,7 @@ export function WorkspaceConnectionDialog({ workspace, busy, failure, onClose, o
         <input name="connection_token" type="password" required maxLength={2048} autoComplete="off"
           spellCheck={false} autoCapitalize="none" data-lpignore="true" data-1p-ignore="true" disabled={busy} autoFocus={Boolean(workspace)} />
       </label>
-      <p className="field-hint">Saved only in Windows Credential Manager after verification. Do not paste tokens into a chat.</p>
+      <p className="field-hint">验证成功后仅保存到 Windows 凭据管理器。请先在 Notion 将需要的页面共享给此连接；不要把 token 粘贴到聊天中。失败后需重新输入 token。</p>
       <label className="test-confirm"><input name="test_confirm" type="checkbox" required disabled={busy} />
         <span>{accessRole==='source'?'Authorize Vibecode as a read-only migration source.':environment==='test'?'This is a test workspace. It is not Vibecode or Honour.':'Authorize this production target. General writes start disabled.'}</span></label>
       {failure ? <div role="alert" className="form-error">{failure}</div> : null}

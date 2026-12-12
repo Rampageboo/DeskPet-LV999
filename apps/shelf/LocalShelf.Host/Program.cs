@@ -30,6 +30,7 @@ var runtime = new LocalShelfRuntime(dispatcher, options.DataDir);
 var publisher = new StatePublisher(runtime, dispatcher, output);
 var commands = new ShelfCommands(runtime, dispatcher, output, options);
 runtime.Notice += message => output.Event("notice", new JsonObject { ["message"] = message });
+runtime.ErrorNotice += message => output.Event("notice", new JsonObject { ["message"] = message, ["error"] = true });
 runtime.StateChanged += publisher.MarkDirty;
 
 try
@@ -51,8 +52,15 @@ while (await input.ReadLineAsync() is { } line)
 {
     if (string.IsNullOrWhiteSpace(line)) continue;
     JsonObject request;
-    try { request = JsonNode.Parse(line)!.AsObject(); }
-    catch (JsonException) { output.Event("notice", new JsonObject { ["message"] = "Ignored a malformed request." }); continue; }
+    try
+    {
+        request = JsonNode.Parse(line) as JsonObject ?? throw new JsonException("Expected an object.");
+    }
+    catch (JsonException)
+    {
+        output.Event("notice", new JsonObject { ["message"] = "已忽略格式错误的请求。", ["error"] = true });
+        continue;
+    }
     inflight.RemoveAll(task => task.IsCompleted);
     inflight.Add(commands.HandleAsync(request));
 }

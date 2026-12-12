@@ -1,9 +1,12 @@
 html, body.strip-body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none; cursor: default; }
 #strip-root { height: 100%; }
-.strip { display: inline-flex; align-items: center; gap: 2px; height: 100%; padding: 0 2px; font: 600 12px/1.1 "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif; }
+.strip { display: inline-flex; align-items: center; gap: 2px; height: 100%; padding: 0 2px; white-space: nowrap; font: 600 12px/1.1 "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif; }
 .strip.dark { color: #fff; --track: #ffffff33; --fill: #ffffffd9; }
 .strip.light { color: #1b1b1b; --track: #0000002b; --fill: #000000b3; }
-.cell { display: flex; align-items: center; gap: 5px; height: calc(100% - 8px); padding: 0 6px; border-radius: 5px; }
+.cell { display: flex; align-items: center; flex: none; gap: 5px; height: calc(100% - 8px); padding: 0 6px; border: 0; border-radius: 5px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.cell:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.cell.stale { opacity: .65; }
+.coarse { opacity: .6; font-size: 9px; line-height: 1; }
 .cell:hover { background: color-mix(in srgb, currentColor 9%, transparent); }
 .kind { font-size: 14px; line-height: 1; }
 .level { display: flex; flex-direction: column; gap: 3px; min-width: 30px; }

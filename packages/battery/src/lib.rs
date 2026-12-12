@@ -42,6 +42,9 @@ pub fn read_all() -> Vec<Device> {
     devices.extend(logitech::read());
     devices.extend(rog::read());
     devices.extend(bluetooth::read());
+    // Enumeration order is unspecified; stable rows keep the taskbar and pet from shuffling on each read.
+    devices.sort_by(|a, b| a.key.cmp(&b.key));
+    devices.dedup_by(|a, b| a.key == b.key);
     devices
 }
 

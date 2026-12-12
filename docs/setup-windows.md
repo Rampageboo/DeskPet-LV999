@@ -1,26 +1,32 @@
 # Windows bootstrap
 
-Milestone 1 now includes scoped Notion content writes, GUI content review, safe client configuration application. Both test Workspaces passed real CRUD and Claude/Codex creation/write/readback; See [content and native-client acceptance](qa/2026-11-19-m1-content.md) for build/GUI evidence and remaining boundaries. Do not use Vibecode or Honour. Local native compilation remains blocked by Smart App Control; Windows packages are built in GitHub CI. Closing the host stops its owned management backend. Startup registration and duplicate-window handling are now native Settings features; tray/background operation and crash recovery remain separate work.
+DeskPet LV999 starts in the tray with a desktop companion. The console opens on demand. Closing it releases the WebView unless it holds a draft, open dialog or pending approval. Quit from the pet or tray to stop the application and its helper processes. The Notion management backend can sleep independently of the pet and external MCP clients. See [content and native-client acceptance](qa/2026-11-19-m1-content.md) for earlier test-workspace coverage. Do not use Vibecode or Honour for tests.
 
 ## Build and run
 
-Development needs Node **26.13.1 LTS**, npm 11+, Rust stable with the MSVC target, Visual Studio C++ Build Tools and WebView2. The installer includes Node for end users; it does not require npm or a global Node installation.
+Development needs Node **26.13.1**, npm 11+, Rust with the MSVC target, Visual Studio C++ Build Tools, WebView2 and a .NET SDK capable of publishing the self-contained net8.0 LocalShelf host. The installer bundles both runtimes.
 
 ```powershell
 npm ci
 npm test
 npm run build:bundle
 npm run test:smoke
+npm run test:shelf
+npm run test:desktop
 npm run desktop
 ```
 
-`npm run dev` alone opens the frontend development server without native IPC; it deliberately shows Backend unavailable. Use `npm run desktop` for the working desktop application. `scripts/tauri.mjs` also recognizes an isolated `.tools/cargo` + `.tools/rustup` toolchain without changing the machine's PATH.
+`npm run dev` alone serves the frontend without native IPC. Use `npm run desktop` for the working desktop application. The desktop smoke test builds a separate native executable using a random QA identifier and a temporary file shelf. It verifies the pet menu, console navigation, settings, battery and shelf controls, and backend recovery without connecting a Notion workspace. The QA target is separate from release output by default. `scripts/tauri.mjs` also recognizes an isolated `.tools/cargo` + `.tools/rustup` toolchain without changing the machine's PATH.
 
 ```powershell
 npm run package:desktop
 ```
 
-Output: `apps/desktop/src-tauri/target/release/bundle/nsis/LV999_0.1.0_x64-setup.exe`. Resource preparation downloads official Node `v26.13.1` for Windows x64, checks its SHA-256 against the reviewed source pin and official distribution manifest, stages its license/notices and the bundled backend, and fails on any mismatch. Verified runtime/license files are reused on subsequent builds. Node is launched by absolute resource path with `NODE_OPTIONS` and `NODE_PATH` removed. The app uses Windows system PowerShell for Credential Manager; no PowerShell 7 installation is needed.
+The Windows installer is written to `apps/desktop/src-tauri/target/release/bundle/nsis/`. Resource preparation downloads official Node `v26.13.1` for Windows x64, checks its SHA-256 against the reviewed source pin and official distribution manifest, stages its license/notices and the bundled backend, and fails on any mismatch. Verified runtime/license files are reused on subsequent builds. Node is launched by absolute resource path with `NODE_OPTIONS` and `NODE_PATH` removed. The app uses Windows system PowerShell for Credential Manager. No PowerShell 7 installation is needed.
+
+If you edit the built-in vector cat in `Creature.tsx`, run `node scripts/render-companion.mjs` on a machine with Edge to rebuild the transparent poses in `assets/companion/`. Include these PNGs in the source checkout. Normal builds use them directly.
+
+The application and notification area use separate vector drawings in `assets/companion/mark.svg` and `assets/companion/tray.svg`. Run `node scripts/render-icons.mjs` with Edge to refresh the multi-resolution Windows icon, tray PNG and menu glyphs. Commit the generated files under `apps/desktop/src-tauri/icons/` with the source artwork.
 
 Application identifier: `com.rampageboo.lv999`. Default program directory: `%LOCALAPPDATA%\com.rampageboo.lv999\app`. User state: `%LOCALAPPDATA%\com.rampageboo.lv999\registry.db` (SQLite WAL). The old `%LOCALAPPDATA%\LV999` directory and its updater are never opened. The custom NSIS template also isolates uninstall keys, shortcuts and autostart cleanup, disables legacy WiX discovery, and removes the data-deletion checkbox. Uninstall keeps user state and vault credentials. Do not delete the registry/vault to troubleshoot without first saving any needed local configuration.
 

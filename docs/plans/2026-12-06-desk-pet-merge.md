@@ -11,10 +11,10 @@
 | 部分 | 实现 |
 | --- | --- |
 | 宿主 | LV999 的 Tauri 应用（Rust 外壳 + React 前端 + 随包 Node 后端） |
-| 桌宠 | 透明、无边框、置顶、不进任务栏的 `pet` 窗口（`apps/desktop/pet.html`）。启动时只显示桌宠 |
-| Notion | 原 LV999 主窗口，改为从桌宠或托盘打开的「控制台」；关闭只隐藏。Node 后端按需运行：随应用启动一次（准备 MCP 启动器、恢复中断的更新），控制台关闭且 5 分钟没有请求后停止（登录 Notion 进行中或安装更新时不停），下次打开控制台自动再启动。Claude / Codex 用的 MCP 进程是各自启动的，不受影响。开发时可用 `LV999_NOTION_IDLE_SECS` 缩短等待 |
+| 桌宠 | 0.4.1 起，内置小猫和纯 PNG 序列默认使用 Windows 分层窗口 `companion`。其他格式或手动指定的兼容模式使用 `pet.html`。两者共用位置、形象与偏好设置 |
+| Notion | 首次打开控制台时才创建主 WebView。关闭时释放，未完成的表单和审批会保留。新配置按需启动 Node，已有配置会在启动时准备 MCP 并恢复更新。控制台已释放且无请求 12 秒后可结束 Node，每 5 秒检查一次。含草稿的隐藏窗口保留原来的 5 分钟宽限期。登录、更新和独立的 Claude / Codex MCP 进程不受影响。开发时可用 `LV999_NOTION_IDLE_SECS` 调整等待时间 |
 | 电量 | 自研读取器 `packages/battery`（蓝牙走 Windows、Logitech 走 HID++ 2.0、ASUS ROG 接收器按自己抓包得到的协议），在应用进程内每 60 秒读一次，推送给所有窗口；见 `2026-12-06-battery-reader.md`。不再使用 BatteryHub |
-| LocalShelf | `apps/shelf/`：`LocalShelf.Engine`（去掉 WPF 的引擎）+ `LocalShelf.Host`（`lv999-shelf.exe`，常驻后台进程）；界面是控制台里的 Shelf 页；协议与 0.1.6 兼容 |
+| LocalShelf | `apps/shelf/` 下的 `LocalShelf.Engine` 与 `LocalShelf.Host`。默认随桌宠启动，可选首次访问或拖入文件时启动。状态变化后合并推送，空闲期间不轮询传输记录。保留局域网发现与 0.1.6 协议 |
 | 托盘 / 自启 / 更新 | 只保留 LV999 这一套 |
 
 ### 代码结构（方便以后加模块）
@@ -65,5 +65,5 @@
 
 ## 已知限制（里程碑 1）
 
-- 桌宠窗口透明区域仍会挡住其后面窗口的点击（窗口很小，暂不处理逐像素穿透）
+- WebView2 兼容模式下，透明区域仍会挡住后面的点击。原生分层窗口允许点击穿过完全透明的区域。
 - 只支持已实现的设备家族（蓝牙、Logitech、ROG 接收器）；其他专用接收器要按同样方式加模块

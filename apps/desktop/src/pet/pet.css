@@ -30,28 +30,21 @@ html, body.pet-body { margin: 0; background: transparent; overflow: hidden; font
 /* Character-pack frames: feet on the bottom edge, centred, never stretched. */
 .sprite { display: block; width: 100%; height: 100%; object-fit: contain; object-position: center bottom; pointer-events: none; }
 .pet-body-wrap.dropping .sprite { filter: drop-shadow(0 0 10px #8fd3ff); }
-.creature .shadow { fill: #0000002a; }
-.creature .body { fill: #f2eefb; stroke: #5c4d8c; stroke-width: 2.5; }
-.creature .hood { fill: #7a63c9; }
-.creature .ear { fill: #7a63c9; stroke: #5c4d8c; stroke-width: 2.5; stroke-linejoin: round; }
-.creature .ear-in { fill: #e7a6d8; }
-.creature .tail { fill: none; stroke: #8f7ad6; stroke-width: 9; stroke-linecap: round; transform-origin: 118px 118px; animation: wag 2.6s ease-in-out infinite; }
-.creature .eye { fill: #2b2350; }
-.creature .eye-line, .creature .mouth { fill: none; stroke: #2b2350; stroke-width: 2.6; stroke-linecap: round; }
-.creature .mouth-fill { fill: #2b2350; }
-.creature .blush { fill: #f6a5c0; opacity: .6; }
-.creature .zzz { font: 600 16px 'Segoe UI', sans-serif; fill: #7a63c9; animation: float 2.4s ease-in-out infinite; }
-.creature .sweat { font-size: 16px; }
-.creature .bob { animation: bob 3.2s ease-in-out infinite; transform-origin: 80px 140px; }
-.mood-happy .bob { animation: hop .5s ease-out 2; }
-.mood-sleepy .bob { animation: breathe 4.5s ease-in-out infinite; }
-.mood-worried .tail { animation-duration: .6s; }
-
-@keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
-@keyframes breathe { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.02, .975); } }
-@keyframes hop { 0% { transform: translateY(0); } 40% { transform: translateY(-14px) scale(.97, 1.04); } 100% { transform: translateY(0); } }
-@keyframes wag { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-9deg); } }
-@keyframes float { 0%, 100% { transform: translateY(0); opacity: .9; } 50% { transform: translateY(-4px); opacity: .5; } }
-@keyframes pop { from { transform: scale(.92); opacity: 0; } to { transform: none; opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .creature *, .pet-bubble, .pet-panel { animation: none !important; } }
-.pet-body-wrap.dropping .creature { transform: scale(1.08); filter: drop-shadow(0 0 10px #8fd3ff); transition: transform .15s, filter .15s; }
+.pet-panel button { display:flex; align-items:center; gap:10px; min-height:32px; }
+.pet-panel svg { color:#7660d9; width:16px; height:16px; }
+.pet-exit { display:flex; gap:4px; }
+.pet-exit button { justify-content:center; color:#736b87; font-size:12px; }
+.pet-body-wrap:focus-visible { outline:2px dashed #9076fa; outline-offset:2px; border-radius:30%; }
+.pet-bubble { box-sizing:border-box; max-height:calc(100% - 6px); overflow:auto; overflow-wrap:anywhere; scrollbar-width:thin; }
+.pet-body-wrap.dropping .creature { transform:scale(1.04); filter:drop-shadow(0 0 10px #8fd3ff); transition:transform .15s,filter .15s; }
+.pet-stage.still *, .pet-stage.still .dropping .creature { animation:none; transition:none; transform:none; }
+@media (prefers-reduced-motion:reduce) { .pet-stage * { animation:none!important; transition:none!important; } .pet-body-wrap.dropping .creature { transform:none; } }
+@media (prefers-color-scheme:dark) {
+  .pet-panel, .pet-bubble, .pet-badge { color:#f5f4ff; background:#282539; }
+  .pet-panel { border:1px solid #514765; }
+  .pet-panel button:hover:enabled, .pet-panel button:focus-visible { background:#453d64; }
+  .pet-panel hr { border-color:#494161; }
+  .pet-panel svg, .pet-exit button, .panel-note { color:#c4b9f6; }
+  .battery-panel li.low .dev-level { color:#ff9992; }
+  .pet-badge.low { color:#ffd8d5; background:#803239; }
+}

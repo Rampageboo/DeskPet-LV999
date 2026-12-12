@@ -65,3 +65,21 @@ it('board-only MCP exposes exactly three tools, excludes general writes and enfo
  expect((await call('post_message_board',{project_key:'P',text:'MCP append',idempotency_key:randomUUID()})).ok).toBe(true);expect((await call('read_message_board',{project_key:'OTHER'})).code).toBe('CONTENT_ACCESS_DENIED');
  const escaped=await client.callTool({name:'post_message_board',arguments:{project_key:'P',text:'Cannot choose a foreign page',idempotency_key:randomUUID(),page_id:randomUUID()}});expect(escaped.isError).toBe(true);
 });
+
+it('explicit current-revision setup recovers a renamed route and preserves its paused board',async()=>{
+ const f=fixture(),board=(await f.setup()).data!;
+ f.service.boards.setPosting({project_key:'P',enabled:false});
+ f.store.saveProject({project_key:'P',name:'Renamed',workspace_id:f.workspace,root_page_id:f.root,expected_revision:1},{id:f.root,workspace_id:f.workspace,title:'Root',url:'https://app.notion.com/',parent_kind:'workspace',root_eligible:true,root_reason:null,last_edited_time:null});
+ expect((await f.setup()).code).toBe('ROUTE_CONFLICT');
+ const recovered=await f.service.boards.setup({project_key:'P',route_revision:2});
+ expect(recovered.ok).toBe(true);expect(recovered.data!.page_id).toBe(board.page_id);expect(recovered.data!.enabled).toBe(false);expect(f.apply).toHaveBeenCalledTimes(1);
+ expect((await f.service.boards.read({project_key:'P'},['P'])).ok).toBe(true);
+});
+it('explicit setup after a root change creates a board at the new root without changing old content',async()=>{
+ const f=fixture(),board=(await f.setup()).data!,root=randomUUID();
+ f.pages.set(root,{...structuredClone(f.pages.get(f.root)),id:root});f.blocks.set(root,[]);
+ f.store.saveProject({project_key:'P',name:'Moved',workspace_id:f.workspace,root_page_id:root,expected_revision:1},{id:root,workspace_id:f.workspace,title:'New root',url:'https://app.notion.com/',parent_kind:'workspace',root_eligible:true,root_reason:null,last_edited_time:null});
+ const updated=await f.service.boards.setup({project_key:'P',route_revision:2});
+ expect(updated.ok).toBe(true);expect(updated.data!.page_id).not.toBe(board.page_id);expect(f.pages.get(updated.data!.page_id).parent.page_id).toBe(root);expect(f.pages.get(board.page_id).parent.page_id).toBe(f.root);expect(f.pages.get(board.page_id).in_trash).toBe(false);
+ expect((await f.service.boards.setup({project_key:'P',route_revision:2})).data!.page_id).toBe(updated.data!.page_id);expect(f.apply).toHaveBeenCalledTimes(2);
+});

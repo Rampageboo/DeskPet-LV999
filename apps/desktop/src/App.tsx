@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { invoke } from '@tauri-apps/api/core';
 import type { Snapshot } from '../../../packages/contracts/src/index.js';
 import { getSnapshot } from './ipc/backend.js';
 import { NavIcon } from './components/NavIcon.js';
@@ -13,7 +14,12 @@ const native = '__TAURI_INTERNALS__' in window;
 /** Console shell: navigation, header and the Notion snapshot shared by the Notion pages. */
 export function App() {
   const desktop = useDesktopFeatures();
-  const [pageId, setPageId] = useState('Home');
+  const [pageId, setPageId] = useState(native ? '' : 'Home');
+  const current = useRef(pageId);
+  current.current = pageId;
+  const edited = useRef(false);
+  const content = useRef<HTMLElement>(null);
+  useEffect(() => { edited.current = false; content.current?.scrollTo(0, 0); }, [pageId]);
   const [data, setData] = useState<Snapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -27,28 +33,47 @@ export function App() {
     inFlight.current = request;
     return request;
   }, []);
-  useEffect(() => { void refresh(); }, [refresh]);
-  // The Notion backend stops while the console is closed; coming back to the console refreshes (and restarts it).
+  const needsSnapshot = !!pageId && !['Pet', 'Battery', 'Shelf'].includes(pageId);
+  useEffect(() => { if (needsSnapshot) void refresh(); }, [refresh, needsSnapshot]);
+  // The Notion backend can sleep while the console is hidden.
   useEffect(() => {
-    if (!native) return;
+    if (!native || !needsSnapshot) return;
     const off = getCurrentWindow().onFocusChanged(({ payload: focused }) => { if (focused) void refresh(); });
     return () => { void off.then(stop => stop()); };
-  }, [refresh]);
+  }, [refresh, needsSnapshot]);
   const navigate = useCallback((id: string) => { const page = findPage(id); if (page) setPageId(page.id); }, []);
   // The pet can open the console on a specific page.
   useEffect(() => {
     if (!native) return;
-    const off = listen<string>('console://navigate', event => navigate(event.payload));
-    return () => { void off.then(stop => stop()); };
+    let alive = true, navigated = false;
+    const off = listen<string>('console://navigate', event => {
+      if (alive) { navigated = true; navigate(event.payload); }
+    });
+    void off.then(() => alive ? invoke<string | null>('console_ready') : null).then(id => {
+      if (alive && !navigated) navigate(id && findPage(id) ? id : 'Home');
+    }).catch(() => { if (alive && !navigated) navigate('Home'); });
+    const close = getCurrentWindow().onCloseRequested(async event => {
+      event.preventDefault();
+      if (!alive) return;
+      // Keep approval/retry keys, OAuth dialogs, client configuration and unsent clipboard text.
+      const preserve = edited.current || !!document.querySelector('dialog[open]:not(.quick-dialog), [role="dialog"], [data-preserve="true"]') ||
+        Array.from(document.querySelectorAll<HTMLTextAreaElement | HTMLInputElement>('.shelf textarea, input[type="password"]'))
+          .some(input => !input.readOnly && !!input.value);
+      await invoke('console_close', { page: current.current, preserve });
+    });
+    return () => { alive = false; void off.then(stop => stop()); void close.then(stop => stop()); };
   }, [navigate]);
 
   const page = findPage(pageId) ?? pages[0];
+  if (!pageId) return <div className="desktop-frame"><TitleBar page="正在打开…" /></div>;
   const ctx: ConsoleContext = { notion: { data, error, loading, refresh }, desktop, navigate };
   return <div className="desktop-frame">
     <TitleBar page={page.label} />
     <div className="app-shell">
       <aside><Navigation current={page.id} navigate={navigate} /></aside>
-      <main id="main-content">
+      <main ref={content} id="main-content" onInputCapture={() => {
+        if (page.id === 'Content' || page.id === 'Clients') edited.current = true;
+      }}>
         <header className="page-header">
           <div><h1>{page.label}</h1><p>{page.hint}</p></div>
           {page.actions ? <div className="page-actions">{page.actions(ctx)}</div> : null}
@@ -62,11 +87,56 @@ export function App() {
 
 function Navigation({ current, navigate }: { current: string; navigate: (id: string) => void }) {
   const order: ConsolePage['group'][] = ['main', 'notion', 'system'];
-  return <nav aria-label="主导航">{order.map(group => <div key={group} className={`nav-group nav-${group}`}>
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [query, setQuery] = useState('');
+  const [active, setActive] = useState(0);
+  const term = query.trim().toLowerCase();
+  const titleMatch = (p: ConsolePage) => [p.label, p.id].some(text => text.toLowerCase().includes(term));
+  const results = pages.filter(p => titleMatch(p) || [p.hint, groups[p.group]].join(' ').toLowerCase().includes(term))
+    .sort((a, b) => Number(titleMatch(b)) - Number(titleMatch(a)));
+  function open() {
+    if (document.querySelector('dialog[open]')) return;
+    setQuery('');
+    setActive(0);
+    dialog.current?.showModal();
+    dialog.current?.querySelector('input')?.focus();
+  }
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      if (event.ctrlKey && event.key.toLowerCase() === 'k' && !event.isComposing) { event.preventDefault(); open(); }
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, []);
+  function go(id: string) { dialog.current?.close(); navigate(id); }
+  useEffect(() => { dialog.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }); }, [query, active]);
+  return <>
+  <button className="quick-open" title="查找页面 (Ctrl+K)" aria-label="查找页面" aria-keyshortcuts="Control+k" onClick={open}>
+    <NavIcon name="Search"/><span>查找页面</span><kbd>Ctrl K</kbd>
+  </button>
+  <dialog className="quick-dialog" ref={dialog} aria-label="查找页面" onClick={e => { if (e.target === dialog.current) dialog.current?.close(); }}>
+    <div className="quick-field"><NavIcon name="Search"/>
+    <input role="combobox" aria-label="搜索功能" placeholder="搜索页面或功能" value={query} aria-expanded="true"
+      aria-controls="page-results" aria-activedescendant={results[active] ? 'go-' + results[active].id : undefined}
+      onChange={e => { setQuery(e.currentTarget.value); setActive(0); }} onKeyDown={e => {
+        if (e.nativeEvent.isComposing || !results.length) return;
+        if (e.key === 'Enter' && results[active]) go(results[active].id);
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          setActive(i => (i + (e.key === 'ArrowDown' ? 1 : -1) + results.length) % results.length);
+        }
+      }} /><button className="ghost" onClick={() => dialog.current?.close()}>取消</button></div>
+    <div role="listbox" id="page-results" aria-label="匹配的页面">{results.map((p,i) =>
+      <button key={p.id} id={'go-' + p.id} role="option" aria-selected={active === i} tabIndex={-1} onClick={() => go(p.id)}>
+        <NavIcon name={p.id}/>{p.label}<small>{p.hint}</small>
+      </button>)}</div>
+    {!results.length && <p className="empty" role="status">没有匹配的页面</p>}
+  </dialog>
+  <nav aria-label="主导航">{order.map(group => <div key={group} className={`nav-group nav-${group}`}>
     {groups[group] ? <div className="nav-group-label">{groups[group]}</div> : null}
-    {pages.filter(p => p.group === group).map(p => <button key={p.id} aria-current={p.id === current ? 'page' : undefined}
+    {pages.filter(p => p.group === group).map(p => <button key={p.id} aria-label={p.label} title={p.label} aria-current={p.id === current ? 'page' : undefined}
       className={p.id === current ? 'selected' : ''} onClick={() => navigate(p.id)}><NavIcon name={p.id} /><span>{p.label}</span></button>)}
-  </div>)}</nav>;
+  </div>)}</nav></>;
 }
 
 function PageBody({ page, ctx }: { page: ConsolePage; ctx: ConsoleContext }) {

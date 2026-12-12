@@ -48,6 +48,7 @@ impl Sidecar {
                     Some("fatal") => *status.lock().unwrap() = json!({"state": "failed", "code": message["code"], "message": message["message"]}),
                     _ => {}
                 }
+                if channel == crate::shelf::CHANNEL { crate::native::shelf_event(&app, &message); }
                 let _ = app.emit(channel, &message);
             }
             for (_, reply) in pending.lock().unwrap().drain() { let _ = reply.send(Err(format!("{label} stopped."))); }

@@ -70,7 +70,7 @@ public sealed class SharedFile : ObservableModel
     }
 }
 
-public sealed class RemoteFile
+public sealed record RemoteFile
 {
     public required string Id { get; init; }
     public required string Name { get; init; }

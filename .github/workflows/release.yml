@@ -47,7 +47,18 @@ jobs:
           projectPath: apps/desktop
           tagName: ${{ github.ref_name }}
           releaseName: DeskPet LV999 ${{ github.ref_name }}
-          releaseBody: "DeskPet LV999 0.3: LV999 becomes a desktop pet. The Notion console opens from the pet or tray, and its backend runs only while needed. New: wireless battery levels for Bluetooth, Logitech and ASUS ROG receiver devices in the pet and on a taskbar strip, and LocalShelf (LAN file shelf) built in; drop files on the pet to share them. Existing LV999 installs update in place and keep their data. Signed updater packages are verified by the app before installation. The Windows installer has no Authenticode certificate; Windows SmartScreen may warn."
+          releaseBody: |
+            ## DeskPet LV999 0.4.2 · Windows x64
+
+            - 新版紫色猫咪图标和深浅色托盘菜单，右键即可查看电量、打开文件架、切换形象或找回桌宠。
+            - 内置小猫和纯 PNG 角色包默认使用轻量渲染。控制台按需打开，关闭时保留未提交的草稿。含 WebP、GIF 或 SVG 的角色包使用兼容渲染。
+            - 控制台新增桌宠设置与 Ctrl+K 搜索。可调整大小、入睡时间、电量角标、日常对话和动画。
+            - 文件架支持搜索、排序与传输筛选。可选「文件架按需启动」，重启后首次打开文件架或拖入文件前，其他设备无法发现本机。
+            - 改进无线设备读数与低电量提醒，优化 Notion 工作区、项目路由、内容编辑、AI 客户端权限、迁移检查和日志筛选。
+
+            已安装的用户可以在「设置」中检查更新，也可以下载下方的 x64 安装包原地升级。工作区、角色包和文件架配对会保留。
+
+            自动更新会校验应用签名。Windows 安装包没有 Authenticode 证书，SmartScreen 可能提示未知发布者。
           # Draft so the Owner reviews assets before publishing. Not a prerelease:
           # the in-app updater reads releases/latest, which skips prereleases.
           releaseDraft: true

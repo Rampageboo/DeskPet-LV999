@@ -43,16 +43,20 @@ public sealed class JsonLineWriter(Stream stream)
 }
 
 /// <summary>
-/// Pushes state snapshots only when something changed, coalesced to at most one per interval.
-/// While a transfer runs, progress (which changes without a StateChanged event) is pushed on the same tick.
+/// Sleep until the first change, then coalesce progress notifications for one interval.
+/// Quiet shelves never scan the transfer history or wake the engine to check for work.
 /// </summary>
 public sealed class StatePublisher(LocalShelfRuntime runtime, EngineDispatcher dispatcher, JsonLineWriter output)
 {
     private static readonly TimeSpan Interval = TimeSpan.FromMilliseconds(250);
     private readonly CancellationTokenSource _stop = new();
+    private readonly SemaphoreSlim _changed = new(0, 1);
     private int _dirty;
 
-    public void MarkDirty() => Interlocked.Exchange(ref _dirty, 1);
+    public void MarkDirty()
+    {
+        if (Interlocked.Exchange(ref _dirty, 1) == 0) _changed.Release();
+    }
 
     public Task<JsonObject> BuildAsync() => dispatcher.InvokeAsync(() => Task.FromResult(Snapshot.Build(runtime)));
 
@@ -62,17 +66,14 @@ public sealed class StatePublisher(LocalShelfRuntime runtime, EngineDispatcher d
 
     private async Task LoopAsync(CancellationToken cancellationToken)
     {
-        using var timer = new PeriodicTimer(Interval);
         try
         {
-            while (await timer.WaitForNextTickAsync(cancellationToken))
+            while (!cancellationToken.IsCancellationRequested)
             {
-                var transferring = await dispatcher.InvokeAsync(() => Task.FromResult(
-                    runtime.Transfers.Any(transfer => transfer.Status.StartsWith("Downloading", StringComparison.Ordinal))));
-                if (Interlocked.Exchange(ref _dirty, 0) == 1 || transferring)
-                {
-                    output.Event("state", new JsonObject { ["state"] = await BuildAsync() });
-                }
+                await _changed.WaitAsync(cancellationToken);
+                await Task.Delay(Interval, cancellationToken);
+                Interlocked.Exchange(ref _dirty, 0);
+                output.Event("state", new JsonObject { ["state"] = await BuildAsync() });
             }
         }
         catch (OperationCanceledException)

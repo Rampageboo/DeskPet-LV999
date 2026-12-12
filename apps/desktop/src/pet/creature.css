@@ -1,0 +1,14 @@
+.creature { display:block; width:100%; height:100%; overflow:visible; pointer-events:none }
+.creature .cat-eye { transform-origin: center 81px; animation:cat-blink 4.2s infinite }
+.creature .cat-body { transform-origin:80px 140px; animation:cat-breathe 3.4s ease-in-out infinite }
+.creature .cat-tail { transform-origin:113px 126px; animation:cat-swish 2.7s ease-in-out infinite }
+.mood-worried .cat-tail { animation-duration:1s }
+.mood-happy .cat-body { animation:cat-hop .52s ease-out 2 }
+.mood-sleepy .cat-body { animation-duration:5s }
+.mood-sleepy .cat-tail { animation:none }
+.creature.still * { animation:none }
+@keyframes cat-blink { 0%,91%,96%,100%{transform:scaleY(1)} 94%{transform:scaleY(.07)} }
+@keyframes cat-breathe { 0%,100%{transform:none} 50%{transform:scale(1.014,.967)} }
+@keyframes cat-swish { 0%,100%{transform:rotate(0)} 50%{transform:rotate(13deg)} }
+@keyframes cat-hop { 0%,100%{transform:none} 15%{transform:scale(1.05,.94)} 54%{transform:translateY(-10px) scale(.98,1.04)} }
+@media(prefers-reduced-motion:reduce) { .creature *{animation:none!important} }

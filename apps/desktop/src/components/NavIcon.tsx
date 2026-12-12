@@ -1,4 +1,6 @@
 const paths: Record<string, string> = {
+  Pet: 'M4 11 3 3l6 4h6l6-4-1 8a8 8 0 0 1-16 0ZM9 12v1m6-1v1m-4 3h2',
+  Search: 'M17 17l4 4M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z',
   Home: 'M3 10 12 3l9 7v11h-6v-7H9v7H3Z',
   Battery: 'M3 8h15v9H3ZM18 11h3v3h-3M7 8v9M11 8v9',
   Shelf: 'M3 4h18M3 12h18M3 20h18M6 4v4h4V4M13 12v4h5v-4M6 16v4h3v-4',

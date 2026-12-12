@@ -7,50 +7,52 @@ export function NotionOAuthDialog({ workspace, onClose, onConnected }: { workspa
   const [status, setStatus] = useState<OAuthStatus | null>(null);
   const [editing, setEditing] = useState(false), [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null), [authorizationUrl, setAuthorizationUrl] = useState<string | null>(null);
-  const notified = useRef(false);
+  const notified = useRef(false),actionLock=useRef(false),polling=useRef(false),statusVersion=useRef(0),connected=useRef(onConnected);connected.current=onConnected;
   const [environment,setEnvironment]=useState<WorkspaceEnvironmentId>(workspace?.environment??'production');
   const [accessRole,setAccessRole]=useState<'target'|'source'>(workspace?.access_role??'target');
   const active = status?.phase === 'awaiting' || status?.phase === 'exchanging';
   useEffect(() => {
     dialog.current?.showModal(); let alive = true;
     async function update() {
-      try { const reply = await oauthStatus(); if (!alive) return;
+      if(polling.current||actionLock.current)return;polling.current=true;const version=statusVersion.current;
+      try { const reply = await oauthStatus(); if (!alive||version!==statusVersion.current) return;
         if (!reply.ok) { setFailure(reply.errors.join(' ')); return; }
         setStatus(reply.data);
-        if (reply.data?.phase === 'complete' && !notified.current) { notified.current = true; await onConnected(); }
-      } catch { if (alive) setFailure('Backend unavailable. Restart DeskPet LV999 and refresh before retrying.'); }
+        if (reply.data?.phase === 'complete' && !notified.current) { notified.current = true; await connected.current(); }
+      } catch { if (alive) setFailure('Backend unavailable. Restart DeskPet LV999 and refresh before retrying.'); }finally{polling.current=false;}
     }
     void update(); const timer = setInterval(() => void update(), 1500);
     return () => { alive = false; clearInterval(timer); dialog.current?.close(); };
-  }, [onConnected]);
+  }, []);
   async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); const form = event.currentTarget;
+    event.preventDefault();if(actionLock.current)return;actionLock.current=true;statusVersion.current++;const form = event.currentTarget;
     const clientId = (form.elements.namedItem('oauth_client_id') as HTMLInputElement).value.trim();
     const field = form.elements.namedItem('oauth_client_secret') as HTMLInputElement;
     const secret = field.value; field.value = ''; setBusy(true); setFailure(null);
     try { const reply = await configureOAuth({ client_id: clientId, ...(secret.trim() ? { client_secret: secret } : {}) });
       if (reply.ok) { setStatus(reply.data); setEditing(false); } else setFailure(`${reply.code}: ${reply.errors.join(' ')}`);
     } catch { setFailure('OAuth settings result is unknown. Restart DeskPet LV999 and check the settings before retrying.'); }
-    finally { setBusy(false); }
+    finally { actionLock.current=false;setBusy(false); }
   }
   async function authorize(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); const form = event.currentTarget; setBusy(true); setFailure(null); notified.current = false;
+    event.preventDefault();if(actionLock.current)return;actionLock.current=true;statusVersion.current++;const form = event.currentTarget; setBusy(true); setFailure(null); notified.current = false;
     try {
       const reply = await startOAuth({ label: (form.elements.namedItem('oauth_label') as HTMLInputElement | null)?.value ?? '',
         environment,access_role:accessRole, ...(environment==='production'?{expected_workspace_name:(form.elements.namedItem('expected_workspace_name') as HTMLInputElement).value.trim()}:{}), ...(workspace ? { workspace_id: workspace.id } : {}) });
       if (!reply.ok) { setFailure(`${reply.code}: ${reply.errors.join(' ')}`); return; }
-      const url = reply.data!.authorization_url; setAuthorizationUrl(url); setStatus((await oauthStatus()).data);
+      const url = reply.data!.authorization_url; setAuthorizationUrl(url);const latest=await oauthStatus();if(latest.ok)setStatus(latest.data);else setFailure(latest.errors.join(' '));
       await openNotionAuthorization(url);
     } catch { setFailure('The browser could not be opened or the response was lost. Check authorization status, then use Open Notion again.'); }
-    finally { setBusy(false); }
+    finally { actionLock.current=false;setBusy(false); }
   }
   async function close() {
-    if (busy || status?.phase === 'exchanging') return;
-    if (active) { setBusy(true); try { const reply = await cancelOAuth(); if (!reply.ok) { setFailure(reply.errors.join(' ')); return; } }
-      catch { setFailure('Could not confirm cancellation. Keep DeskPet LV999 open and retry.'); return; } finally { setBusy(false); } }
+    if (actionLock.current || busy || status?.phase === 'exchanging') return;
+    if (active) { actionLock.current=true;statusVersion.current++;setBusy(true); try { const reply = await cancelOAuth(); if (!reply.ok) { setFailure(reply.errors.join(' ')); return; } }
+      catch { setFailure('Could not confirm cancellation. Keep DeskPet LV999 open and retry.'); return; } finally { actionLock.current=false;setBusy(false); } }
     onClose();
   }
   return <dialog ref={dialog} className="connection-dialog" aria-labelledby="oauth-title" onCancel={event => { event.preventDefault(); void close(); }}>
+    <p className="field-hint">在浏览器中确认准确的 Notion 工作区，并仅勾选需要共享的页面。此窗口会自动检查授权结果；等待期间请保持 LV999 运行。</p>
     <h2 id="oauth-title">{workspace ? `Reauthorize ${workspace.label} with Notion` : 'Connect with Notion'}</h2>
     {!status ? <p role="status">Loading OAuth settings…</p> : <>
       <p className="field-hint">In the Notion Developer portal, use this exact redirect URI:</p><p className="mono oauth-callback">{status.redirect_uri}</p>

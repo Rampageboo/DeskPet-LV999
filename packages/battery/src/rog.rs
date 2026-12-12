@@ -34,12 +34,12 @@ pub fn read() -> Vec<Device> {
         receivers.entry(interface_of(&info.path().to_string_lossy().to_lowercase())).or_default().push(handle);
     }
     let mut found = Vec::new();
-    for handles in receivers.values() {
+    for (receiver, handles) in &receivers {
         let ask = |head| handles.iter().find_map(|handle| call(handle, head));
         let Some(paired) = ask(RECEIVER_INFO) else { continue };
         if paired[3] == 0 { continue; }
         let product = u16::from_le_bytes([paired[5], paired[6]]);
-        if let Some(device) = ask(BATTERY).and_then(|reply| parse_battery(&reply, product)) { found.push(device); }
+        if let Some(device) = ask(BATTERY).and_then(|reply| parse_battery(&reply, product, receiver)) { found.push(device); }
     }
     let mut guard = LAST.lock().unwrap_or_else(|e| e.into_inner());
     let last = guard.get_or_insert_with(HashMap::new);
@@ -56,7 +56,9 @@ fn call(handle: &HidDevice, head: [u8; 4]) -> Option<[u8; REPORT]> {
     let mut request = [0u8; REPORT];
     request[..4].copy_from_slice(&head);
     let mut reply = [0u8; REPORT];
-    while handle.read_timeout(&mut reply, 0).ok()? > 0 {}
+    for _ in 0..64 {
+        if handle.read_timeout(&mut reply, 0).ok()? == 0 { break; }
+    }
     handle.write(&request).ok()?;
     let deadline = Instant::now() + REPLY_TIMEOUT;
     while let Some(left) = deadline.checked_duration_since(Instant::now()) {
@@ -67,7 +69,8 @@ fn call(handle: &HidDevice, head: [u8; 4]) -> Option<[u8; REPORT]> {
     None
 }
 
-fn parse_battery(reply: &[u8], product: u16) -> Option<Device> {
+fn parse_battery(reply: &[u8], product: u16, receiver: &str) -> Option<Device> {
+    if reply.len() < 10 || reply[..3] != BATTERY[..3] { return None; }
     let percent = reply[5];
     if percent > 100 { return None; }
     let millivolts = u16::from_le_bytes([reply[8], reply[9]]);
@@ -75,7 +78,8 @@ fn parse_battery(reply: &[u8], product: u16) -> Option<Device> {
         .unwrap_or_else(|| format!("ROG device {product:04X}"));
     let kind = match kind_from_name(&name) { Kind::Other => Kind::Mouse, kind => kind };
     Some(Device {
-        key: format!("rog:{product:04x}"), name, via: "ROG receiver".into(), kind,
+        // Two receivers can carry the same model; product ID alone is not a device identity.
+        key: format!("rog:{receiver}:{product:04x}"), name, via: "ROG receiver".into(), kind,
         percent: percent as i32, level: String::new(),
         detail: if millivolts > 0 { format!("{millivolts} mV") } else { String::new() },
         charging: false, full: percent >= 100, asleep: false, connected: true,
@@ -89,9 +93,14 @@ mod tests {
     fn reads_the_captured_battery_reply() {
         let mut reply = [0u8; 64];
         reply[..10].copy_from_slice(&[0x03, 0x12, 0x07, 0x00, 0x00, 0x32, 0x02, 0x14, 0xE3, 0x0E]);
-        let device = parse_battery(&reply, 0x1A94).unwrap();
-        assert_eq!((device.percent, device.key.as_str(), device.detail.as_str()), (50, "rog:1a94", "3811 mV"));
+        let device = parse_battery(&reply, 0x1A94, "receiver-a").unwrap();
+        assert_eq!((device.percent, device.key.as_str(), device.detail.as_str()), (50, "rog:receiver-a:1a94", "3811 mV"));
+        assert_ne!(device.key, parse_battery(&reply, 0x1A94, "receiver-b").unwrap().key);
+        assert!(parse_battery(&reply[..9], 0x1A94, "receiver-a").is_none());
+        reply[0] = 1;
+        assert!(parse_battery(&reply, 0x1A94, "receiver-a").is_none());
+        reply[0] = 3;
         reply[5] = 0xFF;
-        assert!(parse_battery(&reply, 0x1A94).is_none());
+        assert!(parse_battery(&reply, 0x1A94, "receiver-a").is_none());
     }
 }

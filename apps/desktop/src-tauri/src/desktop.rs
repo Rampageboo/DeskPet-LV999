@@ -1,5 +1,5 @@
 use std::{sync::Mutex,time::Duration,fs};
-use tauri::{Manager,State};
+use tauri::{Emitter,Manager,State};
 use tauri_plugin_autostart::ManagerExt as AutostartExt;
 use tauri_plugin_updater::{UpdaterExt,Update};
 use serde_json::{json,Value};
@@ -9,6 +9,19 @@ pub struct DesktopState { pub automatic:Mutex<bool>,pub pending:Mutex<Option<Upd
 impl DesktopState { pub fn new(automatic:bool)->Self{Self{automatic:Mutex::new(automatic),pending:Mutex::new(None),status:Mutex::new(json!({"phase":"idle"}))}} }
 fn installed()->bool {std::env::current_exe().ok().and_then(|p|p.parent().map(|d|d.join("uninstall.exe").is_file())).unwrap_or(false)}
 fn status(state:&DesktopState)->Value{state.status.lock().unwrap().clone()}
+// Automatic checks must also work if the user never opens the console.
+pub fn schedule_checks(app: &tauri::AppHandle) {
+ let app=app.clone();
+ let _=std::thread::Builder::new().name("desktop-updates".into()).spawn(move ||loop {
+  let state=app.state::<DesktopState>();
+  let enabled=*state.automatic.lock().unwrap();
+  if enabled {
+   let _=tauri::async_runtime::block_on(check_app_update(app.clone(),state));
+   let _=app.emit_to("main","desktop://update",());
+  }
+  std::thread::sleep(Duration::from_secs(6*60*60));
+ });
+}
 #[tauri::command]
 pub fn desktop_settings(app:tauri::AppHandle,state:State<'_,DesktopState>)->Result<Value,String>{
  Ok(json!({"installed":installed(),"autostart":app.autolaunch().is_enabled().map_err(|_|"Windows startup status is unavailable.")?,"automatic_checks":*state.automatic.lock().unwrap(),"version":app.package_info().version.to_string(),"executable":std::env::current_exe().map_err(|_|"Application path is unavailable.")?,"update":status(&state)}))
@@ -41,8 +54,18 @@ pub async fn install_app_update(app:tauri::AppHandle,state:State<'_,DesktopState
  if !installed(){return Err("Install DeskPet LV999 before using automatic updates.".into());}
  let update=state.pending.lock().unwrap().take().ok_or("Check for an update first.")?;
  let shared=app.state::<SharedBackend>().inner().clone();let _hold=shared.hold();let owner=uuid::Uuid::new_v4().to_string();let lease_owner=owner.clone();let guard_backend=shared.clone();
- let ready=tauri::async_runtime::spawn_blocking(move||guard_backend.request("begin_app_update",json!({"owner":lease_owner,"desktop_pid":std::process::id()}))).await.map_err(|_|"Update guard failed.")??;
- if ready["data"]["ready"]!=true{*state.pending.lock().unwrap()=Some(update);return Err("Finish or inspect pending writes before updating.".into());}
+ let ready=tauri::async_runtime::spawn_blocking(move||guard_backend.request("begin_app_update",json!({"owner":lease_owner,"desktop_pid":std::process::id()}))).await;
+ match ready {
+  Ok(Ok(value)) if value["data"]["ready"]==true => {}
+  other => {
+   *state.pending.lock().unwrap()=Some(update);
+   return Err(match other {
+    Ok(Ok(_)) => "请先完成或检查待处理的写入，再更新应用。".into(),
+    Ok(Err(message)) => message,
+    Err(_) => "无法确认更新前的写入状态，请稍后重试。".into(),
+   });
+  }
+ }
  *state.status.lock().unwrap()=json!({"phase":"downloading","downloaded":0});
  let progress_app=app.clone();let result=update.download_and_install(move|length,total|{let state=progress_app.state::<DesktopState>();let mut value=state.status.lock().unwrap();let downloaded=value["downloaded"].as_u64().unwrap_or(0)+length as u64;*value=json!({"phase":"downloading","downloaded":downloaded,"total":total});},||{}).await;
  // Windows exits after the verified installer starts. A failure keeps the old app and releases the lease.

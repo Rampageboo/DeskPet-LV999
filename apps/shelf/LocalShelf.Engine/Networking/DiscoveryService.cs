@@ -26,6 +26,11 @@ public sealed class DiscoveryService : IAsyncDisposable
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     private readonly DiscoveryMessage _local;
+    private readonly byte[] _announcement;
+    private IPEndPoint[] _destinations = [];
+    private int _networkGeneration;
+    private int _cachedGeneration = -1;
+    private long _addressRefresh;
     private readonly CancellationTokenSource _shutdown = new();
     private readonly SemaphoreSlim _sendGate = new(1, 1);
     private readonly object _observationGate = new();
@@ -38,7 +43,10 @@ public sealed class DiscoveryService : IAsyncDisposable
     public DiscoveryService(DiscoveryMessage local)
     {
         _local = local;
+        _announcement = JsonSerializer.SerializeToUtf8Bytes(local, JsonOptions);
     }
+
+    private void NetworkChanged(object? sender, EventArgs e) => Interlocked.Increment(ref _networkGeneration);
 
     public event Action<RemoteDevice>? DeviceSeen;
 
@@ -63,6 +71,7 @@ public sealed class DiscoveryService : IAsyncDisposable
         _sender.MulticastLoopback = true;
         _sender.Ttl = 1;
 
+        NetworkChange.NetworkAddressChanged += NetworkChanged;
         _receiveTask = ReceiveLoopAsync(_shutdown.Token);
         _announceTask = AnnounceLoopAsync(_shutdown.Token);
     }
@@ -94,17 +103,25 @@ public sealed class DiscoveryService : IAsyncDisposable
             return;
         }
 
-        var payload = JsonSerializer.SerializeToUtf8Bytes(_local, JsonOptions);
         await _sendGate.WaitAsync(cancellationToken);
         try
         {
-            foreach (var address in GetAnnouncementAddresses())
+            // Preserve the two-second discovery cadence without enumerating all
+            // adapters on every packet. A network change invalidates the cache immediately.
+            var generation = Volatile.Read(ref _networkGeneration);
+            if (generation != _cachedGeneration || Environment.TickCount64 >= _addressRefresh)
+            {
+                _destinations = GetAnnouncementAddresses().Select(ip => new IPEndPoint(ip, DiscoveryPort)).ToArray();
+                _cachedGeneration = generation;
+                _addressRefresh = Environment.TickCount64 + 60_000;
+            }
+            foreach (var destination in _destinations)
             {
                 try
                 {
                     await _sender.SendAsync(
-                        payload,
-                        new IPEndPoint(address, DiscoveryPort),
+                        _announcement,
+                        destination,
                         cancellationToken);
                 }
                 catch (SocketException)
@@ -255,6 +272,7 @@ public sealed class DiscoveryService : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        NetworkChange.NetworkAddressChanged -= NetworkChanged;
         _shutdown.Cancel();
         _receiver?.Dispose();
         _sender?.Dispose();

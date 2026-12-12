@@ -64,12 +64,14 @@ public sealed class FileShelfService
         _ = ShelfRetentionPolicy.GetDuration(retention);
 
         await _gate.WaitAsync(cancellationToken);
+        string? temporaryPath = null;
         try
         {
             var id = Guid.NewGuid().ToString("N");
             var extension = Path.GetExtension(sourcePath);
             var finalPath = Path.Combine(_storage.ShelfPath, id + extension);
             var tempPath = finalPath + ".snapshot";
+            temporaryPath = tempPath;
 
             string hash = "";
             FileInfo? stableInfo = null;
@@ -127,6 +129,7 @@ public sealed class FileShelfService
             }
 
             File.Move(tempPath, finalPath, true);
+            temporaryPath = null;
             var item = new SharedFile
             {
                 Id = id,
@@ -143,7 +146,11 @@ public sealed class FileShelfService
         }
         finally
         {
-            _gate.Release();
+            try
+            {
+                if (temporaryPath is not null && File.Exists(temporaryPath)) File.Delete(temporaryPath);
+            }
+            finally { _gate.Release(); }
         }
     }
 
@@ -204,12 +211,11 @@ public sealed class FileShelfService
         }
         finally
         {
-            if (temporaryPath is not null && File.Exists(temporaryPath))
+            try
             {
-                File.Delete(temporaryPath);
+                if (temporaryPath is not null && File.Exists(temporaryPath)) File.Delete(temporaryPath);
             }
-
-            _gate.Release();
+            finally { _gate.Release(); }
         }
     }
 

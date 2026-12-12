@@ -1,11 +1,27 @@
 // Character-pack rules shared by the pet: which animation plays for a state. Pure, so it is unit-tested.
 // Format and state table: docs/plans/2026-12-08-pet-character-pack.md.
+import lines from './lines.json';
 
 export type PetState = 'idle' | 'fidget' | 'sleep' | 'happy' | 'worried' | 'poke' | 'drag' | 'land';
 
 export interface Animation { fps: number; frames: string[]; loop?: boolean }
 /** A character pack as the host serves it (`pet_look`); null means the built-in placeholder. */
-export interface Look { id: string; name: string; width: number; height: number; animations: Record<string, Animation> }
+export interface Look { id: string; name: string; width: number; height: number; animations: Record<string, Animation>; lines?: Partial<Record<LineEvent, string[]>> }
+
+/** Moments the pet may say something about. A pack's `lines` replaces these words per event. */
+export type LineEvent = 'greet' | 'chat' | 'night' | 'happy' | 'drag' | 'land' | 'wake' | 'sleep';
+export const DEFAULT_LINES: Record<LineEvent, string[]> = lines;
+
+/** Something to say for `event`: the pack's words if it has any, else the built-in ones; avoids repeating `last`. */
+export function line(look: Look | null, event: LineEvent, last?: string | null, random: () => number = Math.random): string | null {
+  const own = look?.lines?.[event];
+  const list = own?.length ? own : DEFAULT_LINES[event];
+  const choices = list.length > 1 && last ? list.filter(t => t !== last) : list;
+  return choices.length ? choices[Math.min(choices.length - 1, Math.floor(random() * choices.length))] : null;
+}
+
+/** Idle chatter late at night is about bedtime. */
+export const chatEvent = (hour: number): LineEvent => (hour >= 23 || hour < 5 ? 'night' : 'chat');
 
 /** States that repeat until something changes them; the others play once. */
 const LOOPING: ReadonlySet<PetState> = new Set(['idle', 'sleep', 'worried', 'drag']);
@@ -29,6 +45,14 @@ export function pick(look: Look, state: PetState, random: () => number = Math.ra
   const name = names[Math.min(names.length - 1, Math.floor(random() * names.length))];
   const animation = look.animations[name];
   return { name, animation, loop: animation.loop ?? LOOPING.has(state) };
+}
+
+/** A looping state keeps its variant for a few loops (switching poses every loop looks jumpy). */
+const KEEP_VARIANT = 0.7;
+
+/** After a loop ends: the same animation again, or now and then another variant of the state. */
+export function nextLoop(look: Look, state: PetState, current: Pick, random: () => number = Math.random): Pick {
+  return random() < KEEP_VARIANT ? current : pick(look, state, random) ?? current;
 }
 
 /** The state to show: dragging wins, then a one-shot in progress, then the mood. */

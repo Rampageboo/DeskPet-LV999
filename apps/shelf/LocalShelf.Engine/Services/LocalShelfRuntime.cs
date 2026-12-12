@@ -70,6 +70,7 @@ public sealed class LocalShelfRuntime : IAsyncDisposable
 
     public event Action? StateChanged;
     public event Action<string>? Notice;
+    public event Action<string>? ErrorNotice;
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
@@ -126,14 +127,18 @@ public sealed class LocalShelfRuntime : IAsyncDisposable
                     sourcePath,
                     retention,
                     cancellationToken);
-                Notice?.Invoke(
-                    $"{item.Name} is shared for " +
-                    $"{ShelfRetentionPolicy.GetDisplayName(retention)}.");
+                var duration = retention switch
+                {
+                    ShelfRetentionPeriod.FiveMinutes => "5 分钟",
+                    ShelfRetentionPeriod.OneDay => "1 天",
+                    _ => "15 分钟"
+                };
+                Notice?.Invoke($"{item.Name} 已共享，保留 {duration}。");
                 StateChanged?.Invoke();
             }
             catch (Exception exception)
             {
-                Notice?.Invoke($"Could not publish {Path.GetFileName(sourcePath)}: {exception.Message}");
+                ErrorNotice?.Invoke($"无法共享 {Path.GetFileName(sourcePath)}：{exception.Message}");
             }
         }
     }
@@ -198,7 +203,7 @@ public sealed class LocalShelfRuntime : IAsyncDisposable
         GeneratePairCode();
         await RefreshDeviceFilesAsync(remote, cancellationToken);
         StateChanged?.Invoke();
-        Notice?.Invoke($"{remote.Name} is now paired.");
+        Notice?.Invoke($"已与 {remote.Name} 配对。");
         return remote;
     }
 
@@ -221,12 +226,14 @@ public sealed class LocalShelfRuntime : IAsyncDisposable
             Status = "Downloading"
         };
         await OnUiAsync(() => Transfers.Insert(0, transfer));
+        StateChanged?.Invoke();
 
         var progress = new Progress<(long Bytes, double BytesPerSecond)>(value =>
         {
             transfer.BytesTransferred = value.Bytes;
             transfer.BytesPerSecond = value.BytesPerSecond;
             transfer.Progress = file.Size == 0 ? 1 : (double)value.Bytes / file.Size;
+            StateChanged?.Invoke();
         });
 
         try
@@ -256,10 +263,10 @@ public sealed class LocalShelfRuntime : IAsyncDisposable
             Notice?.Invoke(commitResult switch
             {
                 ProtectedCommitResult.IdenticalSkipped =>
-                    $"{file.Name} already exists with the same SHA-256.",
+                    $"{file.Name} 已存在，内容校验一致，无需重复保存。",
                 ProtectedCommitResult.ReplacedWithBackup =>
-                    $"{file.Name} was replaced. The previous version is protected for 7 days.",
-                _ => $"{file.Name} was downloaded and verified."
+                    $"{file.Name} 已替换，旧版本已保护 7 天。",
+                _ => $"{file.Name} 已下载并完成校验。"
             });
         }
         catch
@@ -295,11 +302,13 @@ public sealed class LocalShelfRuntime : IAsyncDisposable
             Status = "Downloading folder"
         };
         await OnUiAsync(() => Transfers.Insert(0, transfer));
+        StateChanged?.Invoke();
         var progress = new Progress<(long Bytes, double BytesPerSecond)>(value =>
         {
             transfer.BytesTransferred = value.Bytes;
             transfer.BytesPerSecond = value.BytesPerSecond;
             transfer.Progress = folder.Size == 0 ? 1 : (double)value.Bytes / folder.Size;
+            StateChanged?.Invoke();
         });
 
         var incomingPath = Path.Combine(_storage.RootPath, "Incoming");
@@ -323,7 +332,7 @@ public sealed class LocalShelfRuntime : IAsyncDisposable
             transfer.BytesTransferred = folder.Size;
             transfer.Progress = 1;
             transfer.Status = "Verified";
-            Notice?.Invoke($"{folder.Name} was downloaded and extracted.");
+            Notice?.Invoke($"{folder.Name} 已下载、校验并解压。");
         }
         catch
         {
@@ -407,11 +416,15 @@ public sealed class LocalShelfRuntime : IAsyncDisposable
             }
             else
             {
+                // A heartbeat refreshes liveness without republishing every file and clipboard item.
+                existing.LastSeenUtc = seen.LastSeenUtc;
+                if (existing.IsOnline && !existing.IsPaired && existing.Status == "Ready to pair"
+                    && existing.Name == seen.Name && existing.Address == seen.Address && existing.Port == seen.Port
+                    && existing.CertificateFingerprint == seen.CertificateFingerprint) return;
                 existing.Name = seen.Name;
                 existing.Address = seen.Address;
                 existing.Port = seen.Port;
                 existing.CertificateFingerprint = seen.CertificateFingerprint;
-                existing.LastSeenUtc = seen.LastSeenUtc;
                 existing.IsOnline = true;
                 existing.IsPaired = false;
                 existing.Status = "Ready to pair";
@@ -588,6 +601,9 @@ public sealed class LocalShelfRuntime : IAsyncDisposable
 
             await OnUiAsync(() =>
             {
+                device.LastSeenUtc = DateTimeOffset.UtcNow;
+                if (device.IsOnline && device.Status == "Online"
+                    && device.Files.SequenceEqual(files) && device.ClipboardItems.SequenceEqual(clipboardItems)) return;
                 device.Files.Clear();
                 foreach (var file in files)
                 {
@@ -602,7 +618,6 @@ public sealed class LocalShelfRuntime : IAsyncDisposable
 
                 device.Status = "Online";
                 device.IsOnline = true;
-                device.LastSeenUtc = DateTimeOffset.UtcNow;
                 StateChanged?.Invoke();
             });
         }
@@ -610,6 +625,7 @@ public sealed class LocalShelfRuntime : IAsyncDisposable
         {
             await OnUiAsync(() =>
             {
+                if (!device.IsOnline && device.Status == "Connection failed") return;
                 device.IsOnline = false;
                 device.Status = "Connection failed";
                 StateChanged?.Invoke();
@@ -640,8 +656,8 @@ public sealed class LocalShelfRuntime : IAsyncDisposable
         }
 
         Notice?.Invoke(expired.Count == 1
-            ? $"{expired[0].Name} expired and was removed from your shelf."
-            : $"{expired.Count} expired snapshots were removed from your shelf.");
+            ? $"{expired[0].Name} 的共享已到期，原文件保持完整。"
+            : $"{expired.Count} 项共享已到期，原文件保持完整。");
         StateChanged?.Invoke();
     }
 

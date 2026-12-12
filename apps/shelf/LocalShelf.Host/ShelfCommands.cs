@@ -16,11 +16,12 @@ public sealed class ShelfCommands(LocalShelfRuntime runtime, EngineDispatcher di
     public async Task HandleAsync(JsonObject request)
     {
         var id = request["id"]?.DeepClone();
-        var method = request["method"]?.GetValue<string>() ?? "";
-        var parameters = request["params"] as JsonObject ?? new JsonObject();
         JsonObject response;
         try
         {
+            var method = request["method"]?.GetValue<string>() ?? throw new ArgumentException("请求缺少操作名称。");
+            var parameters = request["params"] is null ? new JsonObject()
+                : request["params"] as JsonObject ?? throw new ArgumentException("请求参数必须是对象。");
             var result = await dispatcher.InvokeAsync(() => DispatchAsync(method, parameters));
             response = new JsonObject { ["id"] = id, ["result"] = result };
         }
@@ -51,9 +52,9 @@ public sealed class ShelfCommands(LocalShelfRuntime runtime, EngineDispatcher di
     private Task<JsonNode?> Publish(JsonObject p)
     {
         var paths = (p["paths"] as JsonArray ?? []).Select(node => node?.GetValue<string>()).OfType<string>().ToArray();
-        if (paths.Length == 0) throw new ArgumentException("Choose at least one file or folder.");
+        if (paths.Length == 0) throw new ArgumentException("请至少选择一个文件或文件夹。");
         var missing = paths.FirstOrDefault(path => !File.Exists(path) && !Directory.Exists(path));
-        if (missing is not null) throw new FileNotFoundException($"{Path.GetFileName(missing)} no longer exists.");
+        if (missing is not null) throw new FileNotFoundException($"{Path.GetFileName(missing)} 已不存在，请重新选择。");
         // Snapshotting copies and hashes the files; the result arrives as a notice and a state update.
         Background(runtime.PublishAsync(paths, Retention.Parse(Optional(p, "retention"))));
         return Ok(new JsonObject { ["started"] = paths.Length });
@@ -95,6 +96,8 @@ public sealed class ShelfCommands(LocalShelfRuntime runtime, EngineDispatcher di
 
     private Task<JsonNode?> Pull(JsonObject p)
     {
+        var mode = Optional(p, "mode") ?? "new";
+        if (mode is not ("new" or "overwrite" or "keep_both")) throw new ArgumentException("不支持此文件冲突处理方式。");
         var (device, file) = RemoteItem(p);
         var destination = Path.GetFullPath(Text(p, "destination"));
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
@@ -104,7 +107,6 @@ public sealed class ShelfCommands(LocalShelfRuntime runtime, EngineDispatcher di
             return Ok(new JsonObject { ["destination"] = destination });
         }
 
-        var mode = Optional(p, "mode") ?? "new";
         var overwrite = mode == "overwrite";
         if (mode == "keep_both") destination = OverwriteProtectionCoordinator.GetAvailableCopyPath(destination);
         // An overwrite is approved only for the exact file the user saw; a changed file is rejected by the engine.
@@ -114,10 +116,11 @@ public sealed class ShelfCommands(LocalShelfRuntime runtime, EngineDispatcher di
 
     private async Task<JsonNode?> RemoteClipboard(JsonObject p)
     {
-        var device = Device(p);
+        var device = PairedDevice(p);
         var itemId = Text(p, "itemId");
         var item = device.ClipboardItems.FirstOrDefault(entry => entry.Id == itemId)
             ?? throw new InvalidOperationException("That clipboard item is no longer on the other computer's shelf.");
+        if (item.ExpiresAtUtc <= DateTimeOffset.UtcNow) throw new InvalidOperationException("这条剪贴板内容已过期，请刷新后重试。");
         if (item.Kind == ClipboardShelfItemKind.Text)
         {
             return new JsonObject { ["kind"] = "text", ["text"] = item.Text ?? "" };
@@ -140,11 +143,20 @@ public sealed class ShelfCommands(LocalShelfRuntime runtime, EngineDispatcher di
 
     private (RemoteDevice Device, RemoteFile File) RemoteItem(JsonObject p)
     {
-        var device = Device(p);
+        var device = PairedDevice(p);
         var fileId = Text(p, "fileId");
         var file = device.Files.FirstOrDefault(entry => entry.Id == fileId)
             ?? throw new InvalidOperationException("That item is no longer on the other computer's shelf.");
+        if (file.ExpiresAtUtc <= DateTimeOffset.UtcNow) throw new InvalidOperationException("这个共享文件已过期，请刷新文件架。");
         return (device, file);
+    }
+
+    private RemoteDevice PairedDevice(JsonObject p)
+    {
+        var device = Device(p);
+        if (!device.IsPaired) throw new InvalidOperationException("请先与这台电脑配对。");
+        if (!device.IsOnline) throw new InvalidOperationException("对方电脑已离线，请等待重新连接后重试。");
+        return device;
     }
 
     private static string Text(JsonObject p, string name) =>

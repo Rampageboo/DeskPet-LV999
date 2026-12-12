@@ -6,7 +6,8 @@ import type { DesktopFeatures } from '../components/DesktopSettings.js';
 import { Home } from './Home.js';
 import { ShelfPage } from '../features/shelf/ShelfPage.js';
 import { BatteryPage } from '../features/battery/BatteryPage.js';
-import { refreshBattery } from '../features/battery/useBattery.js';
+import { BatteryRefreshButton } from '../features/battery/BatteryRefreshButton.js';
+import { Companion } from '../pet/PetPage.js';
 import { Workspaces } from '../screens/Workspaces.js';
 import { ProjectRouting } from '../screens/ProjectRouting.js';
 import { Content } from '../screens/Content.js';
@@ -32,10 +33,11 @@ const notionRefresh = ({ notion }: ConsoleContext) =>
 
 // Notion pages are only rendered once the snapshot exists, so `data!` is safe inside them.
 export const pages: ConsolePage[] = [
-  { id: 'Home', label: '概览', hint: '桌宠今天替你看着的一切', group: 'main', render: ctx => <Home ctx={ctx} /> },
+  { id: 'Home', label: '概览', hint: '桌宠状态、设备电量和最近活动', group: 'main', render: ctx => <Home ctx={ctx} /> },
+  { id: 'Pet', label: '桌宠', hint: '自定义形象和互动，找回移动到屏幕外的桌宠', group: 'main', render: () => <Companion /> },
   { id: 'Shelf', label: '文件架', hint: '局域网里的电脑之间传文件和剪贴板', group: 'main', render: () => <ShelfPage /> },
   { id: 'Battery', label: '设备电量', hint: '无线鼠标、键盘、耳机和手柄', group: 'main', render: () => <BatteryPage />,
-    actions: () => <button onClick={() => void refreshBattery()}>立即读取</button> },
+    actions: () => <BatteryRefreshButton /> },
   { id: 'Workspaces', label: '工作区', hint: '每个 Notion 工作区单独授权、单独验证', group: 'notion', notion: true,
     render: ({ notion }) => <Workspaces data={notion.data!} refresh={notion.refresh} />, actions: notionRefresh },
   { id: 'Routing', label: '项目路由', hint: '每个项目只有一个明确的目标位置', group: 'notion', notion: true,
@@ -44,12 +46,12 @@ export const pages: ConsolePage[] = [
     render: ({ notion }) => <Content data={notion.data!} refresh={notion.refresh} />, actions: notionRefresh },
   { id: 'Clients', label: 'AI 客户端', hint: '让 Claude、Codex 等工具连到同一个后端', group: 'notion', notion: true,
     render: ({ notion }) => <AIClients data={notion.data!} />, actions: notionRefresh },
-  { id: 'Migration', label: '迁移', hint: '搬到新工作区，原工作区保持不动', group: 'notion', notion: true,
+  { id: 'Migration', label: '迁移', hint: '核对备份和目标位置，此页仅供检查', group: 'notion', notion: true,
     render: ({ notion }) => <MigrationManager data={notion.data!} />, actions: notionRefresh },
   { id: 'Logs', label: '日志', hint: '发生了什么，哪些需要处理', group: 'notion', notion: true,
     render: ({ notion }) => <ActivityLogs data={notion.data!} />, actions: notionRefresh },
-  { id: 'Settings', label: '设置', hint: '开机启动、更新和诊断信息', group: 'system', notion: true,
-    render: ({ notion, desktop }) => <Settings data={notion.data!} desktop={desktop} /> },
+  { id: 'Settings', label: '设置', hint: '开机启动、更新和诊断信息', group: 'system',
+    render: ({ notion, desktop }) => <Settings notion={notion} desktop={desktop} /> },
 ];
 
 export const groups: Record<ConsolePage['group'], string | null> = { main: null, notion: 'Notion', system: null };

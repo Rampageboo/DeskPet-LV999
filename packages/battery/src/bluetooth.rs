@@ -6,7 +6,7 @@
 //! (Enumerating every paired endpoint instead takes tens of seconds while Windows waits on discovery.)
 use std::collections::HashMap;
 use windows::{Devices::Bluetooth::{BluetoothConnectionStatus, BluetoothDevice, BluetoothLEDevice},
-    Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED}};
+    Win32::System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED}};
 use windows_sys::{core::GUID, Win32::Devices::{DeviceAndDriverInstallation::*, Properties::*}, Win32::Foundation::{DEVPROPKEY, INVALID_HANDLE_VALUE}};
 use crate::{kind_from_name, Device};
 
@@ -14,7 +14,7 @@ const BATTERY: DEVPROPKEY = DEVPROPKEY { fmtid: GUID::from_u128(0x104EA319_6EE2_
 
 pub fn read() -> Vec<Device> {
     // Already initialised (in either mode) is fine for these calls.
-    let _ = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
+    let _apartment = Apartment(unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.is_ok());
     let mut seen: HashMap<String, (bool, String, u8)> = HashMap::new();
     for (enumerator, low_energy) in [("BTHLE", true), ("BTHENUM", false)] {
         for (instance, name, percent) in nodes_with_battery(enumerator) {
@@ -23,7 +23,10 @@ pub fn read() -> Vec<Device> {
         }
     }
     seen.into_iter().map(|(address, (low_energy, node_name, percent))| {
-        let (connected, live_name) = status(&address, low_energy).unwrap_or((false, None));
+        let primary = status(&address, low_energy);
+        // A dual-mode peripheral may expose both nodes while only its other transport is connected.
+        let (connected, live_name) = if primary.as_ref().is_some_and(|(connected, _)| *connected) { primary }
+            else { status(&address, !low_energy).filter(|(connected, _)| *connected).or(primary) }.unwrap_or((false, None));
         let name = live_name.filter(|n| !n.is_empty()).unwrap_or(node_name);
         Device {
             key: format!("bt:{address}"), kind: kind_from_name(&name), name, via: "Bluetooth".into(),
@@ -32,6 +35,10 @@ pub fn read() -> Vec<Device> {
         }
     }).collect()
 }
+
+// Every successful RoInitialize (including S_FALSE) needs a matching uninitialize on this thread.
+struct Apartment(bool);
+impl Drop for Apartment { fn drop(&mut self) { if self.0 { unsafe { RoUninitialize(); } } } }
 
 /// The last run of exactly twelve hex digits in a Bluetooth device instance ID is the device address.
 fn address_of(instance: &str) -> Option<String> {
@@ -46,10 +53,14 @@ fn status(address: &str, low_energy: bool) -> Option<(bool, Option<String>)> {
     let raw = u64::from_str_radix(address, 16).ok()?;
     if low_energy {
         let device = BluetoothLEDevice::FromBluetoothAddressAsync(raw).ok()?.join().ok()?;
-        Some((device.ConnectionStatus().ok()? == BluetoothConnectionStatus::Connected, device.Name().ok().map(|n| n.to_string())))
+        let result = device.ConnectionStatus().ok().map(|state| (state == BluetoothConnectionStatus::Connected, device.Name().ok().map(|n| n.to_string())));
+        let _ = device.Close();
+        result
     } else {
         let device = BluetoothDevice::FromBluetoothAddressAsync(raw).ok()?.join().ok()?;
-        Some((device.ConnectionStatus().ok()? == BluetoothConnectionStatus::Connected, device.Name().ok().map(|n| n.to_string())))
+        let result = device.ConnectionStatus().ok().map(|state| (state == BluetoothConnectionStatus::Connected, device.Name().ok().map(|n| n.to_string())));
+        let _ = device.Close();
+        result
     }
 }
 

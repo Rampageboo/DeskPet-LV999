@@ -11,7 +11,7 @@ export interface ShelfState {
   device: { name: string; fingerprint: string; pairCode: string; pairCodeExpiresAt: string };
   shelf: ShelfItem[]; clipboard: ClipItem[]; devices: NearbyDevice[]; transfers: Transfer[]; history: Backup[];
 }
-export interface ShelfStatus { state: 'starting' | 'ready' | 'failed' | 'stopped'; code?: string; message?: string }
+export interface ShelfStatus { state: 'idle' | 'starting' | 'ready' | 'failed' | 'stopped'; code?: string; message?: string }
 export type ShelfEvent =
   | { event: 'ready' | 'state'; state: ShelfState }
   | { event: 'notice'; message: string; error?: boolean }
@@ -23,7 +23,7 @@ export type PullMode = 'new' | 'overwrite' | 'keep_both';
 
 const call = <T,>(method: string, params: Record<string, unknown> = {}) => invoke<T>('shelf_request', { method, params });
 
-export const shelfStatus = () => invoke<ShelfStatus>('shelf_status');
+export const shelfStatus = (activate = false) => invoke<ShelfStatus>('shelf_status', { activate });
 export const shelfSnapshot = () => call<ShelfState>('snapshot');
 export const publish = (paths: string[], retention: Retention = '15m') => call<{ started: number }>('publish', { paths, retention });
 export const unshare = (id: string) => call('unshare', { id });

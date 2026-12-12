@@ -34,7 +34,7 @@ public sealed class ClipboardShelfItem
     public string ExpiresDisplay => ExpiresAtUtc.ToLocalTime().ToString("g");
 }
 
-public sealed class RemoteClipboardItem
+public sealed record RemoteClipboardItem
 {
     public required string Id { get; init; }
     public required ClipboardShelfItemKind Kind { get; init; }

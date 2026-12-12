@@ -1,16 +1,18 @@
 import type { ConsoleContext } from './pages.js';
 import { NavIcon } from '../components/NavIcon.js';
-import { isLow, kindIcon, stripDevices } from '../features/battery/rules.js';
+import { isLow, kindIcon, stripDevices, knownPercent, levelText } from '../features/battery/rules.js';
+import { Companion } from '../pet/PetPage.js';
 import { useBattery } from '../features/battery/useBattery.js';
 import { useShelf } from '../features/shelf/useShelf.js';
+import { isDownloading } from '../features/shelf/format.js';
 
 /** Overview: one card per module, each linking to its page. */
 export function Home({ ctx }: { ctx: ConsoleContext }) {
-  return <div className="home-grid">
+  return <><Companion open={() => ctx.navigate('Pet')} /><div className="home-grid">
     <BatteryCard open={() => ctx.navigate('Battery')} />
     <ShelfCard open={() => ctx.navigate('Shelf')} />
     <NotionCard ctx={ctx} />
-  </div>;
+  </div></>;
 }
 
 function Card({ icon, title, action, wide, children }: { icon: string; title: string; action?: { label: string; run: () => void }; wide?: boolean; children: React.ReactNode }) {
@@ -23,16 +25,16 @@ function Card({ icon, title, action, wide, children }: { icon: string; title: st
 
 function BatteryCard({ open }: { open: () => void }) {
   const reading = useBattery();
-  const devices = stripDevices(reading.devices ?? []);
+  const devices = stripDevices(reading.devices ?? []).sort((a,b) => Number(isLow(b)) - Number(isLow(a)) || Number(a.asleep) - Number(b.asleep));
   return <Card icon="Battery" title="设备电量" action={{ label: '全部', run: open }}>
     {reading.error ? <p className="card-note">{reading.error}</p>
       : !reading.devices ? <p className="card-note">读取中…</p>
-      : !devices.length ? <p className="card-note">现在没有连接的无线设备。</p>
-      : <ul className="meter-list">{devices.map(d => <li key={d.key} className={isLow(d) ? 'low' : d.charging ? 'charging' : ''}>
+      : !devices.length ? <p className="card-note">{reading.devices.some(d => d.connected) ? '设备已连接，暂未获取电量。' : '现在没有连接的无线设备。'}</p>
+      : <ul className="meter-list">{devices.slice(0, 4).map(d => <li key={d.key} className={isLow(d) ? 'low' : d.charging ? 'charging' : ''}>
           <span className="meter-icon" aria-hidden="true">{kindIcon[d.kind]}</span>
           <span className="meter-name" title={d.name}>{d.name}</span>
-          <span className="meter-value">{d.charging ? '⚡' : ''}{d.percent}%</span>
-          <span className="meter"><i style={{ width: `${d.percent}%` }} /></span>
+          <span className="meter-value">{d.asleep ? '休眠' : (d.charging ? '⚡' : '') + levelText(d)}</span>
+          {!d.asleep && knownPercent(d) && <span className="meter"><i style={{ width: `${d.percent}%` }} /></span>}
         </li>)}</ul>}
   </Card>;
 }
@@ -40,8 +42,8 @@ function BatteryCard({ open }: { open: () => void }) {
 function ShelfCard({ open }: { open: () => void }) {
   const { status, state } = useShelf();
   const online = state?.devices.filter(d => d.online) ?? [];
-  const waiting = online.reduce((sum, d) => sum + d.files.length, 0);
-  const active = state?.transfers.filter(t => t.status.startsWith('Downloading')).length ?? 0;
+  const waiting = online.filter(d => d.paired).reduce((sum, d) => sum + d.files.length, 0);
+  const active = state?.transfers.filter(t => isDownloading(t.status)).length ?? 0;
   return <Card icon="Shelf" title="文件架" action={{ label: '打开', run: open }}>
     {status.state !== 'ready' || !state
       ? <p className="card-note">{status.state === 'starting' ? '正在启动…' : status.code === 'already_running' ? '独立版 LocalShelf 正在运行，先退出它。' : status.message ?? '暂时不可用'}</p>
@@ -60,7 +62,8 @@ function NotionCard({ ctx }: { ctx: ConsoleContext }) {
   const { data, error } = ctx.notion;
   const needsSetup = data && (!data.workspaces.length || data.workspaces.some(w => w.status !== 'Connected'));
   return <Card wide icon="Workspaces" title="Notion" action={{ label: '工作区', run: () => ctx.navigate('Workspaces') }}>
-    {error ? <p className="card-note">后端暂时不可用：{error}</p>
+    {error ? <div className="inline-cta"><span>暂时无法连接 Notion，桌宠和本地功能仍可使用。</span>
+      <button disabled={ctx.notion.loading} onClick={() => void ctx.notion.refresh()}>重新连接</button></div>
       : !data ? <p className="card-note">正在连接…</p>
       : <div className="notion-body"><div>
         <dl className="stats">
@@ -71,8 +74,9 @@ function NotionCard({ ctx }: { ctx: ConsoleContext }) {
         {needsSetup ? <div className="inline-cta"><span>{data.workspaces.length ? '有工作区需要重新授权' : '还没有连接任何工作区'}</span>
           <button className="primary" onClick={() => ctx.navigate('Workspaces')}>去连接</button></div> : null}
         </div>
+        <div className="recent-activity"><div><strong>最近活动</strong><button className="ghost" onClick={() => ctx.navigate('Logs')}>查看日志 ›</button></div>
         {data.activity.length ? <ul className="timeline">{data.activity.slice(0, 3).map((event, i) => <li key={`${event.time}-${i}`} className={event.level}>
-          <span>{event.action}</span><time>{new Date(event.time).toLocaleTimeString()}</time></li>)}</ul> : null}
+          <span>{event.action}</span><time>{new Date(event.time).toLocaleTimeString()}</time></li>)}</ul> : <p className="card-note">暂无活动记录</p>}</div>
       </div>}
   </Card>;
 }

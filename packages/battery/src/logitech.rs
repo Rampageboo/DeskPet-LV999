@@ -48,7 +48,12 @@ pub fn read() -> Vec<Device> {
             if channel.ping(index).is_none() { continue; }
             let known = match memory.known.get(&slot) {
                 Some(known) => known.clone(),
-                None => { let k = channel.describe(index); memory.known.insert(slot.clone(), k.clone()); k }
+                None => {
+                    let k = channel.describe(index);
+                    // Discovery can time out while a device wakes. Retry next poll instead of caching "unsupported" forever.
+                    if k.battery.is_some() { memory.known.insert(slot.clone(), k.clone()); }
+                    k
+                }
             };
             if let Some(device) = known.battery.and_then(|battery| channel.battery(index, battery, &known, via)) {
                 memory.last.insert(device.key.clone(), (device.clone(), Instant::now()));
@@ -88,7 +93,11 @@ impl Channel {
         request[4..4 + params.len().min(16)].copy_from_slice(&params[..params.len().min(16)]);
         // Drop stale input (notifications, answers meant for other software) before asking.
         let mut buffer = [0u8; 64];
-        while matches!(self.long.read_timeout(&mut buffer, 0), Ok(n) if n > 0) {}
+        for input in [Some(&self.long), self.short.as_ref()].into_iter().flatten() {
+            for _ in 0..64 {
+                if !matches!(input.read_timeout(&mut buffer, 0), Ok(n) if n > 0) { break; }
+            }
+        }
         self.long.write(&request).ok()?;
         let deadline = Instant::now() + REPLY_TIMEOUT;
         while Instant::now() < deadline {
@@ -127,6 +136,7 @@ impl Channel {
         let key = unit.map(|u| format!("logi:unit:{u}")).unwrap_or_else(|| format!("logi:{}#{index}", self.id));
         let battery = [UNIFIED_BATTERY, BATTERY_STATUS, BATTERY_VOLTAGE].into_iter()
             .find_map(|id| self.feature(index, id).map(|f| (id, f)));
+        let name = if name.is_empty() { format!("Logitech device {index}") } else { name };
         Known { key, name, kind, battery }
     }
 
@@ -162,14 +172,14 @@ impl Channel {
                 let capabilities = self.call(index, feature, 0, &[]);
                 let status = self.call(index, feature, 1, &[])?;
                 let has_percent = capabilities.is_some_and(|c| c[1] & 0x02 != 0);
-                if has_percent { device.percent = status[0].min(100) as i32; }
+                if has_percent && status[0] <= 100 { device.percent = status[0] as i32; }
                 device.level = level_name(status[1]).into();
                 device.charging = matches!(status[2], 1 | 2);
                 device.full = status[2] == 3 || status[1] & 0x08 != 0 && device.charging;
             }
             BATTERY_STATUS => {
                 let status = self.call(index, feature, 0, &[])?;
-                if status[0] > 0 { device.percent = status[0].min(100) as i32; }
+                if (1..=100).contains(&status[0]) { device.percent = status[0] as i32; }
                 device.charging = matches!(status[2], 1 | 2 | 4);
                 device.full = status[2] == 3;
             }

@@ -3,7 +3,7 @@
 // A pack is `<app local data>/pets/<id>/pack.json` plus one folder of frames per animation (format in
 // docs/plans/2026-12-08-pet-character-pack.md). Packs never ship with the app: third-party characters stay on the
 // user's machine. Frames are served by the `petpack` protocol, which only reads files inside the active pack.
-use std::{fs, path::{Path, PathBuf}, sync::Mutex};
+use std::{fs, io::Read, path::{Path, PathBuf}, sync::{Arc, Mutex}};
 use serde_json::{json, Map, Value};
 use tauri::{http::{header::CONTENT_TYPE, Response, StatusCode}, AppHandle, Emitter, Manager, UriSchemeContext, Wry};
 
@@ -11,14 +11,17 @@ pub const SCHEME: &str = "petpack";
 const STATES: &[&str] = &["idle", "fidget", "sleep", "happy", "worried", "poke", "drag", "land"];
 const IMAGES: &[(&str, &str)] = &[("png", "image/png"), ("webp", "image/webp"), ("gif", "image/gif"), ("svg", "image/svg+xml")];
 const MAX_FRAMES: usize = 600;
+/// Moments the pet may say something about; a pack's `lines` gives its own words for any of them.
+const LINE_EVENTS: &[&str] = &["greet", "chat", "night", "happy", "drag", "land", "wake", "sleep"];
+const MAX_LINES: usize = 50;
+const MAX_LINE_CHARS: usize = 60;
 /// The built-in placeholder's size, in logical pixels.
 pub const BUILTIN: (u32, u32) = (150, 140);
 
-#[derive(Clone)]
-struct Pack { id: String, dir: PathBuf, width: u32, height: u32, view: Value }
+pub(crate) struct Pack { id: String, dir: PathBuf, pub width: u32, pub height: u32, pub view: Value }
 
 #[derive(Default)]
-pub struct Look { active: Mutex<Option<Pack>> }
+pub struct Look { active: Mutex<Option<Arc<Pack>>> }
 
 fn packs_dir(app: &AppHandle) -> Option<PathBuf> { app.path().app_local_data_dir().ok().map(|d| d.join("pets")) }
 fn choice_path(app: &AppHandle) -> Option<PathBuf> { app.path().app_local_data_dir().ok().map(|d| d.join("pet-look.json")) }
@@ -41,7 +44,7 @@ pub fn setup(app: &AppHandle) {
         .and_then(|v| v["pack"].as_str().map(str::to_string));
     if let Some(id) = chosen {
         // A pack that disappeared or broke falls back to the built-in look.
-        *app.state::<Look>().active.lock().unwrap() = load(app, &id).ok();
+        *app.state::<Look>().active.lock().unwrap() = load(app, &id).ok().map(Arc::new);
     }
 }
 
@@ -56,7 +59,38 @@ pub fn list(app: &AppHandle) -> Vec<(String, String)> {
     packs
 }
 
-pub fn active_id(app: &AppHandle) -> Option<String> { app.state::<Look>().active.lock().unwrap().as_ref().map(|p| p.id.clone()) }
+pub fn active(app: &AppHandle) -> Option<Arc<Pack>> {
+    app.state::<Look>().active.lock().unwrap().clone()
+}
+
+impl Pack {
+    pub fn png_only(&self) -> bool {
+        self.view["animations"].as_object().is_some_and(|animations| animations.values().all(|clip|
+            clip["frames"].as_array().is_some_and(|frames| frames.iter().all(|url|
+                url.as_str().and_then(mime_of) == Some("image/png")))))
+    }
+
+    /// Use the very same constrained paths as the web renderer. Limit input before decoding.
+    pub fn png_bytes(&self, url: &str) -> Option<Vec<u8>> {
+        let (folder, file) = url.strip_prefix(&base_url(&self.id))?.split_once('/')?;
+        if mime_of(file) != Some("image/png") { return None; }
+        let mut bytes=Vec::new();
+        const LIMIT: u64 = 16 * 1024 * 1024;
+        fs::File::open(frame_path(&self.dir, folder, file)?).ok()?.take(LIMIT+1).read_to_end(&mut bytes).ok()?;
+        (bytes.len() as u64 <= LIMIT).then_some(bytes)
+    }
+}
+
+/// The console only needs the first idle frame, not the entire animation manifest.
+pub fn preview(app: &AppHandle) -> Value {
+    let look = app.state::<Look>();
+    let active = look.active.lock().unwrap();
+    match active.as_ref() {
+        Some(pack) => json!({"id": pack.id, "name": pack.view["name"], "frame": pack.view["animations"]["idle"]["frames"][0],
+            "width": pack.width, "height": pack.height}),
+        None => json!({"id": "", "name": "内置小猫", "frame": null, "width": BUILTIN.0, "height": BUILTIN.1}),
+    }
+}
 
 /// The pet's size in logical pixels for the active look.
 pub fn size(app: &AppHandle) -> (u32, u32) {
@@ -66,23 +100,24 @@ pub fn size(app: &AppHandle) -> (u32, u32) {
 /// Switch to a pack (or the built-in look with `None`), remember the choice and tell the pet window.
 pub fn choose(app: &AppHandle, id: Option<&str>) -> Result<(), String> {
     let pack = id.map(|id| load(app, id)).transpose()?;
-    *app.state::<Look>().active.lock().unwrap() = pack;
-    if let Some(path) = choice_path(app) {
-        if let Some(dir) = path.parent() { let _ = fs::create_dir_all(dir); }
-        let _ = fs::write(path, json!({"pack": id}).to_string());
+    let path = choice_path(app).ok_or("无法找到桌宠数据目录。")?;
+    let temporary = path.with_extension("tmp");
+    fs::create_dir_all(path.parent().unwrap())
+        .and_then(|_| fs::write(&temporary, json!({"pack": id}).to_string()))
+        .and_then(|_| fs::rename(temporary, path)).map_err(|_| "无法保存形象选择。")?;
+    *app.state::<Look>().active.lock().unwrap() = pack.map(Arc::new);
+    if app.get_webview_window(crate::pet::PET).is_some() {
+        let _ = app.emit_to(crate::pet::PET, "pet://look", look_view(app));
     }
-    crate::pet::fit_to_look(app);
-    let _ = app.emit_to(crate::pet::PET, "pet://look", look_view(app));
     Ok(())
 }
 
 /// Open the pets folder in Explorer, creating it first.
-pub fn open_folder(app: &AppHandle) {
+pub fn open_folder(app: &AppHandle) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
-    if let Some(dir) = packs_dir(app) {
-        let _ = fs::create_dir_all(&dir);
-        let _ = app.opener().open_path(dir.to_string_lossy(), None::<&str>);
-    }
+    let dir = packs_dir(app).ok_or("无法找到角色包目录。")?;
+    fs::create_dir_all(&dir).map_err(|_| "无法创建角色包目录。")?;
+    app.opener().open_path(dir.to_string_lossy(), None::<&str>).map_err(|_| "无法打开角色包目录。".into())
 }
 
 fn look_view(app: &AppHandle) -> Value {
@@ -131,8 +166,27 @@ fn parse(id: &str, dir: &Path, manifest: &Value, base: &str) -> Result<Pack, Str
         out.insert(key.clone(), entry);
     }
     if !out.contains_key("idle") { return Err(format!("{id}: an idle animation is required.")); }
-    let view = json!({"id": id, "name": name, "width": width, "height": height, "animations": out});
+    let lines = parse_lines(id, manifest.get("lines"))?;
+    let view = json!({"id": id, "name": name, "width": width, "height": height, "animations": out, "lines": lines});
     Ok(Pack { id: id.to_string(), dir: dir.to_path_buf(), width, height, view })
+}
+
+/// `lines`: optional, `{ "<event>": ["…", …] }` for the events in LINE_EVENTS.
+fn parse_lines(id: &str, lines: Option<&Value>) -> Result<Value, String> {
+    let Some(lines) = lines else { return Ok(json!({})) };
+    let lines = lines.as_object().ok_or(format!("{id}: lines must be an object."))?;
+    let mut out = Map::new();
+    for (event, list) in lines {
+        if !LINE_EVENTS.contains(&event.as_str()) { return Err(format!("{id}: unknown line event {event}.")); }
+        let list = list.as_array().filter(|l| l.len() <= MAX_LINES).ok_or(format!("{id}: lines.{event} must be a list of at most {MAX_LINES}."))?;
+        let texts = list.iter().map(|t| t.as_str().map(str::trim)
+            .filter(|t| !t.is_empty() && t.chars().count() <= MAX_LINE_CHARS)
+            .map(|t| Value::String(t.to_string()))
+            .ok_or(format!("{id}: each line in lines.{event} must be text of 1–{MAX_LINE_CHARS} characters.")))
+            .collect::<Result<Vec<_>, _>>()?;
+        if !texts.is_empty() { out.insert(event.clone(), Value::Array(texts)); }
+    }
+    Ok(Value::Object(out))
 }
 
 /// Image files in a folder, sorted by name.
@@ -153,22 +207,24 @@ fn mime_of(name: &str) -> Option<&'static str> {
     IMAGES.iter().find(|(e, _)| *e == ext).map(|(_, m)| *m)
 }
 
+fn frame_path(dir:&Path,folder:&str,file:&str)->Option<PathBuf> {
+    if !safe_name(folder) || !safe_file(file) {return None;}
+    let real=dir.join(folder).join(file).canonicalize().ok()?;
+    real.starts_with(dir).then_some(real)
+}
+
 /// `petpack` protocol: `<id>/<folder>/<file>` from the active pack only.
 pub fn serve(ctx: UriSchemeContext<'_, Wry>, request: tauri::http::Request<Vec<u8>>) -> Response<Vec<u8>> {
     let refuse = |status: StatusCode| Response::builder().status(status).body(Vec::new()).unwrap();
     let path = request.uri().path().trim_start_matches('/').to_string();
     let parts: Vec<&str> = path.split('/').collect();
     let [id, folder, file] = parts[..] else { return refuse(StatusCode::NOT_FOUND) };
-    let Some(pack) = ctx.app_handle().try_state::<Look>().and_then(|look| look.active.lock().unwrap().clone()) else { return refuse(StatusCode::NOT_FOUND) };
-    if pack.id != id || !safe_name(folder) || !safe_file(file) { return refuse(StatusCode::NOT_FOUND); }
+    // Cloning Pack for every frame also cloned every URL and every line in the pack.
+    let Some(dir) = ctx.app_handle().try_state::<Look>().and_then(|look| look.active.lock().unwrap()
+        .as_ref().filter(|p| p.id == id).map(|p| p.dir.clone())) else { return refuse(StatusCode::NOT_FOUND) };
     let Some(mime) = mime_of(file) else { return refuse(StatusCode::NOT_FOUND) };
-    let target = pack.dir.join(folder).join(file);
-    // Refuse anything that resolves outside the pack (links included).
-    match target.canonicalize() {
-        Ok(real) if real.starts_with(&pack.dir) => match fs::read(&real) {
-            Ok(bytes) => Response::builder().header(CONTENT_TYPE, mime).header("Cache-Control", "max-age=3600").body(bytes).unwrap(),
-            Err(_) => refuse(StatusCode::NOT_FOUND),
-        },
+    match frame_path(&dir,folder,file).and_then(|file| fs::read(file).ok()) {
+        Some(bytes) => Response::builder().header(CONTENT_TYPE, mime).header("Cache-Control", "max-age=3600").body(bytes).unwrap(),
         _ => refuse(StatusCode::NOT_FOUND),
     }
 }
@@ -191,6 +247,10 @@ mod tests {
         let manifest = json!({"format": 1, "name": "Test", "width": 180, "animations": {"idle": {"frames": "idle", "fps": 10}}});
         let pack = parse("test", &dir, &manifest, "http://petpack.localhost/test/").unwrap();
         assert_eq!((pack.width, pack.height), (180, BUILTIN.1));
+        assert!(pack.png_only());
+        assert_eq!(pack.png_bytes("http://petpack.localhost/test/../notes.png"), None);
+        assert_eq!(pack.png_bytes("http://petpack.localhost/other/idle/0001.png"), None);
+        assert_eq!(pack.view["lines"], json!({}));
         assert_eq!(pack.view["animations"]["idle"]["frames"], json!(["http://petpack.localhost/test/idle/0001.png", "http://petpack.localhost/test/idle/0002.png"]));
         let _ = fs::remove_dir_all(dir);
     }
@@ -207,6 +267,13 @@ mod tests {
         assert!(parse("t", &dir, &unknown, base).is_err());
         let huge = json!({"format": 1, "width": 2000, "animations": {"idle": {"frames": "idle"}}});
         assert!(parse("t", &dir, &huge, base).is_err());
+        let idle = json!({"idle": {"frames": "idle"}});
+        let bad_event = json!({"format": 1, "animations": idle, "lines": {"shout": ["hi"]}});
+        assert!(parse("t", &dir, &bad_event, base).is_err());
+        let long = json!({"format": 1, "animations": idle, "lines": {"chat": ["x".repeat(61)]}});
+        assert!(parse("t", &dir, &long, base).is_err());
+        let ok = json!({"format": 1, "animations": idle, "lines": {"chat": [" 你好 "], "wake": []}});
+        assert_eq!(parse("t", &dir, &ok, base).unwrap().view["lines"], json!({"chat": ["你好"]}));
         let _ = fs::remove_dir_all(dir);
     }
 

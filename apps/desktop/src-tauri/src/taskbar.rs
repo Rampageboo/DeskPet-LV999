@@ -10,7 +10,7 @@
 //   above other topmost windows.
 use std::{fs, path::PathBuf, sync::{mpsc, Mutex}, thread, time::Duration};
 use serde_json::json;
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder, WindowBuilder};
 use windows_sys::Win32::{
     Foundation::{HWND, RECT},
     Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTOPRIMARY},
@@ -29,7 +29,7 @@ const GAP: f64 = 6.0;
 
 /// Only the watcher thread moves the window: SetWindowPos waits on the UI thread, so commands (which run on
 /// the UI thread) just record what they want and wake the watcher.
-pub struct Taskbar { inner: Mutex<Inner>, wake: Mutex<mpsc::Sender<()>> }
+pub struct Taskbar { inner: Mutex<Inner>, wake: mpsc::SyncSender<()> }
 
 #[derive(Default)]
 struct Inner {
@@ -52,16 +52,26 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let enabled = settings_path(app).and_then(|p| fs::read(p).ok())
         .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
         .and_then(|v| v["enabled"].as_bool()).unwrap_or(true);
-    let (wake, woken) = mpsc::channel();
-    app.manage(Taskbar { inner: Mutex::new(Inner { enabled, ..Default::default() }), wake: Mutex::new(wake) });
-    let window = WebviewWindowBuilder::new(app, TASKBAR, WebviewUrl::App("taskbar.html".into()))
-        .title("Taskbar battery")
-        .inner_size(10.0, 10.0)
-        .resizable(false).maximizable(false).minimizable(false)
-        .decorations(false).transparent(true).shadow(false)
-        .always_on_top(true).skip_taskbar(true).focused(false).visible(false)
-        .build()?;
-    let hwnd = window.hwnd()?.0 as HWND;
+    let (wake, woken) = mpsc::sync_channel(1);
+    app.manage(Taskbar { inner: Mutex::new(Inner { enabled, ..Default::default() }), wake });
+    let hwnd = if crate::native::available(app) {
+        let window = WindowBuilder::new(app, TASKBAR)
+            .title("Taskbar battery").inner_size(10.0,10.0)
+            .resizable(false).maximizable(false).minimizable(false)
+            .decorations(false).shadow(false).always_on_top(true)
+            .skip_taskbar(true).focused(false).visible(false).build()?;
+        if !crate::native::attach(&window,true) {
+            return Err(std::io::Error::other("Cannot create battery surface").into());
+        }
+        window.hwnd()?.0 as HWND
+    } else {
+        WebviewWindowBuilder::new(app, TASKBAR, WebviewUrl::App("taskbar.html".into()))
+            .title("Taskbar battery").inner_size(10.0, 10.0)
+            .resizable(false).maximizable(false).minimizable(false)
+            .decorations(false).transparent(true).shadow(false)
+            .always_on_top(true).skip_taskbar(true).focused(false).visible(false)
+            .build()?.hwnd()?.0 as HWND
+    };
     // Never take focus from the app the user is typing in, and stay out of Alt+Tab.
     unsafe {
         let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
@@ -71,26 +81,36 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let handle = hwnd as usize;
     thread::Builder::new().name("taskbar-strip".into()).spawn(move || loop {
         update(&app, handle as HWND);
-        if let Err(mpsc::RecvTimeoutError::Disconnected) = woken.recv_timeout(TICK) { break; }
+        let watch = {
+            let state=app.state::<Taskbar>();
+            let inner=state.inner.lock().unwrap();
+            inner.enabled && inner.width > 0.0
+        };
+        if watch {
+            if let Err(mpsc::RecvTimeoutError::Disconnected) = woken.recv_timeout(TICK) { break; }
+        } else if woken.recv().is_err() { break; }
+        while woken.try_recv().is_ok() {}
     })?;
     Ok(())
 }
 
-pub fn set_enabled(app: &AppHandle, enabled: bool) {
+pub fn set_enabled(app: &AppHandle, enabled: bool) -> Result<(), String> {
+    let path = settings_path(app).ok_or("任务栏设置目录不可用。")?;
+    let temporary = path.with_extension("tmp");
+    fs::create_dir_all(path.parent().unwrap())
+        .and_then(|_| fs::write(&temporary, json!({"enabled":enabled}).to_string()))
+        .and_then(|_| fs::rename(temporary, path)).map_err(|_| "无法保存任务栏设置。")?;
     app.state::<Taskbar>().inner.lock().unwrap().enabled = enabled;
-    if let Some(path) = settings_path(app) {
-        if let Some(dir) = path.parent() { let _ = fs::create_dir_all(dir); }
-        let _ = fs::write(path, json!({ "enabled": enabled }).to_string());
-    }
     refresh(app);
+    Ok(())
 }
 
-fn refresh(app: &AppHandle) { let _ = app.state::<Taskbar>().wake.lock().unwrap().send(()); }
+fn refresh(app: &AppHandle) { let _ = app.state::<Taskbar>().wake.try_send(()); }
 
 /// The page reports how wide its content is; 0 hides the strip.
 #[tauri::command]
 pub fn taskbar_fit(app: AppHandle, width: f64) {
-    app.state::<Taskbar>().inner.lock().unwrap().width = width.max(0.0);
+    app.state::<Taskbar>().inner.lock().unwrap().width = if width.is_finite() { width.clamp(0.0, 4096.0) } else { 0.0 };
     refresh(&app);
 }
 
@@ -142,7 +162,7 @@ fn something_fullscreen(tray: HWND) -> bool {
 
 /// Where the strip belongs right now, in physical pixels, or None when it should be hidden.
 fn target(width_css: f64) -> Option<RECT> {
-    if width_css <= 0.0 { return None; }
+    if !width_css.is_finite() || width_css <= 0.0 { return None; }
     let tray = unsafe { FindWindowW(wide("Shell_TrayWnd").as_ptr(), std::ptr::null()) };
     let bar = rect_of(tray)?;
     if something_fullscreen(tray) { return None; }
@@ -161,6 +181,7 @@ fn target(width_css: f64) -> Option<RECT> {
     let gap = (GAP * scale).round() as i32;
     let right = notify.left - gap;
     let left = right - width;
+    if left < bar.left + gap || right > bar.right - gap { return None; }
     // Never cover the app icons; with a crowded taskbar the strip steps aside.
     let tasks = unsafe { FindWindowExW(tray, std::ptr::null_mut(), wide("ReBarWindow32").as_ptr(), std::ptr::null()) };
     if let Some(icons) = rect_of(tasks) { if left < icons.right + gap { return None; } }
@@ -170,13 +191,14 @@ fn target(width_css: f64) -> Option<RECT> {
 fn update(app: &AppHandle, hwnd: HWND) {
     let state = app.state::<Taskbar>();
     let (enabled, width) = { let inner = state.inner.lock().unwrap(); (inner.enabled, inner.width) };
-    let light = taskbar_light();
+    let light = enabled && width > 0.0 && taskbar_light();
     let wanted = if enabled { target(width) } else { None };
     let foreground = unsafe { GetForegroundWindow() } as usize;
     let mut inner = state.inner.lock().unwrap();
     if inner.light != Some(light) {
         inner.light = Some(light);
-        let _ = app.emit_to(TASKBAR, "taskbar://theme", light);
+        if crate::native::available(app) { crate::native::repaint_strip(app); }
+        else { let _ = app.emit_to(TASKBAR, "taskbar://theme", light); }
     }
     inner.ticks = inner.ticks.wrapping_add(1);
     let raise = foreground != inner.foreground || inner.ticks % 10 == 0;
@@ -192,12 +214,12 @@ fn update(app: &AppHandle, hwnd: HWND) {
             (Some(rect), shown) => {
                 let moved = !shown.as_ref().is_some_and(|s| same(s, rect));
                 if moved {
-                    // Size through Tauri so the embedded webview is resized with the window.
-                    if let Some(window) = app.get_webview_window(TASKBAR) {
+                    if let Some(window) = app.get_window(TASKBAR) {
                         let _ = window.set_size(PhysicalSize::new((rect.right - rect.left) as u32, (rect.bottom - rect.top) as u32));
                         let _ = window.set_position(PhysicalPosition::new(rect.left, rect.top));
                     }
                     if shown.is_none() { ShowWindow(hwnd, SW_SHOWNOACTIVATE); }
+                    crate::native::repaint_strip(app);
                     SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                 } else if raise {
                     SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);

@@ -3,6 +3,22 @@ import {mkdtemp,mkdir,writeFile,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';import{join}from'node:path';
 import{prepareManagedMcp}from'../apps/server/src/infra/managed-mcp.js';
 import{spawnSync}from'node:child_process';
+it('checks every chunk of an existing runtime and keeps its pointer intact on mismatch',async()=>{
+ const directory=await mkdtemp(join(tmpdir(),'lv999-managed-hash-')),runtime=join(directory,'runtime'),data=join(directory,'data');
+ try {
+  await mkdir(runtime);
+  const binary=Buffer.alloc(2*1024*1024+7,42);
+  await writeFile(join(runtime,'lv999-node.exe'),binary);
+  await writeFile(join(runtime,'backend.mjs'),'fixture');
+  await writeFile(join(runtime,'credential-vault.ps1'),'fixture');
+  const first=await prepareManagedMcp(data,runtime);
+  const pointer=join(data,'managed-mcp','current.json'),before=await readFile(pointer,'utf8');
+  binary[binary.length-1]=41;
+  await writeFile(first.mcp_executable,binary);
+  await expect(prepareManagedMcp(data,runtime)).rejects.toThrow('MANAGED_RUNTIME_CONFLICT');
+  expect(await readFile(pointer,'utf8')).toBe(before);
+ } finally {await rm(directory,{recursive:true,force:true});}
+});
 it('keeps the MCP entry stable while atomically selecting complete immutable runtime bundles',async()=>{
  const directory=await mkdtemp(join(tmpdir(),'lv999-managed-')),runtime=join(directory,'packaged'),data=join(directory,'data');
  try{await mkdir(runtime);await Promise.all([writeFile(join(runtime,'lv999-node.exe'),'fixture-node-v1'),writeFile(join(runtime,'backend.mjs'),'fixture-backend-v1'),writeFile(join(runtime,'credential-vault.ps1'),'fixture-vault-v1')]);const first=await prepareManagedMcp(data,runtime),pointerPath=join(data,'managed-mcp','current.json'),before=JSON.parse(await readFile(pointerPath,'utf8'));

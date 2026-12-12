@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="hood" x1="0" y1="0" x2=".3" y2="1">
+      <stop stop-color="#b8a5ff"/><stop offset=".55" stop-color="#8b70ee"/><stop offset="1" stop-color="#6341c8"/>
+    </linearGradient>
+    <path id="head" d="M7 65C6 53 6 12 16 9C23 6 40 18 48 25Q64 21 80 25C90 17 105 6 112 9C122 12 122 53 121 65C132 101 106 119 64 119S-4 101 7 65Z"/>
+  </defs>
+  <use href="#head" fill="url(#hood)" stroke="#f2ebff" stroke-width="7"/>
+  <use href="#head" fill="url(#hood)" stroke="#3c286a" stroke-linejoin="round" stroke-width="4"/>
+  <path d="M17 43Q16 26 19 20L37 32ZM111 43Q112 26 109 20L91 32Z" fill="#ffb5cc" stroke="#6445a3" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M15 79C15 63 29 47 48 50Q64 54 80 50C99 47 113 63 113 79Q113 107 64 107Q15 107 15 79" fill="#fff8ef"/>
+  <g fill="#32214e"><ellipse cx="43" cy="76" rx="7" ry="9"/><ellipse cx="85" cy="76" rx="7" ry="9"/></g>
+  <g fill="#fff"><circle cx="45" cy="73" r="2.6"/><circle cx="87" cy="73" r="2.6"/></g>
+  <g fill="#ffa2b2"><ellipse cx="30" cy="88" rx="8" ry="4"/><ellipse cx="98" cy="88" rx="8" ry="4"/></g>
+  <path d="M57 86Q60 91 64 86Q68 91 71 86" fill="none" stroke="#422760" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M94 29L99 41L111 46L99 51L94 63L89 51L77 46L89 41Z" fill="#ffda70" stroke="#563279" stroke-width="3" stroke-linejoin="round"/>
+</svg>

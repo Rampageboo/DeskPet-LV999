@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
+import { APP_VERSION } from '../packages/contracts/src/index.js';
 const config = JSON.parse(readFileSync('apps/desktop/src-tauri/tauri.conf.json', 'utf8'));
 const template = readFileSync('apps/desktop/src-tauri/installer/template.nsi', 'utf8');
 it('keeps legacy LV999 installation and registry identity separate from the new display name', () => {
@@ -28,6 +29,7 @@ it('packages the runtime and uses only the new signed updater channel', () => {
   expect(config.plugins.updater.requireSignedVersion).toBe(true);
   const root = JSON.parse(readFileSync('package.json', 'utf8'));
   expect(root.version).toBe(config.version);
+  expect(APP_VERSION).toBe(config.version);
   expect(root.dependencies['@modelcontextprotocol/server']).toMatch(/^2\./);
   expect(root.dependencies).not.toHaveProperty('@modelcontextprotocol/sdk');
 });

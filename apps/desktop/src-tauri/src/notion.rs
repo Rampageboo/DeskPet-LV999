@@ -1,30 +1,40 @@
 // Notion workspaces: the bundled Node management backend (stdin/stdout request-response) and its typed commands.
 //
 // The backend serves only the console. MCP clients (Claude, Codex) launch their own copies through the managed
-// launcher, so this one runs on demand: it starts with the app (which also prepares that launcher and recovers an
-// interrupted update), stops after IDLE with the console closed, and starts again on the next request.
+// launcher. Existing profiles still prepare the launcher and recover interrupted updates at login.
+// A new pet-only installation has no Notion state to maintain until the first console request.
 use std::{io::{BufRead, BufReader, Write}, path::{Path, PathBuf}, process::{Child, ChildStdin, Command, Stdio},
     sync::{atomic::{AtomicUsize, Ordering}, mpsc, Arc, Mutex}, time::{Duration, Instant}};
 use tauri::{AppHandle, Manager};
 
-const IDLE: Duration = Duration::from_secs(5 * 60);
+const IDLE: Duration = Duration::from_secs(12);
 /// Development override of IDLE, in seconds.
 fn idle() -> Duration {
     std::env::var("LV999_NOTION_IDLE_SECS").ok().and_then(|v| v.parse().ok()).map(Duration::from_secs).unwrap_or(IDLE)
 }
-const IDLE_CHECK: Duration = Duration::from_secs(10);
+const IDLE_CHECK: Duration = Duration::from_secs(5);
 
 pub fn setup(app: &AppHandle) -> Result<(), String> {
     let runtime = crate::runtime::runtime_dir(app)?;
     let data = app.path().app_local_data_dir().map_err(|_| "Application data directory unavailable.".to_string())?;
-    let notion = Arc::new(Notion { backend: Mutex::new(Some(Backend::spawn(&runtime, &data, false)?)), runtime, data,
+    // A missing helper must not prevent the pet, settings, batteries or file shelf from starting.
+    // A request retries spawning it and surfaces the original error on the Notion pages.
+    let existing = data.join("registry.db").exists() || data.join("managed-mcp").exists();
+    let backend = if existing { Backend::spawn(&runtime, &data, false).ok() } else { None };
+    let notion = Arc::new(Notion { backend: Mutex::new(backend), runtime, data,
         last_used: Mutex::new(Instant::now()), holds: AtomicUsize::new(0) });
     app.manage(notion.clone());
     let app = app.clone();
     std::thread::Builder::new().name("notion-idle".into()).spawn(move || loop {
         std::thread::sleep(IDLE_CHECK);
-        let console_open = app.get_webview_window("main").and_then(|w| w.is_visible().ok()).unwrap_or(false);
-        if !console_open { notion.stop_if_idle(); }
+        if !notion.backend.try_lock().is_ok_and(|slot| slot.is_some()) { continue; }
+        let delay=match app.get_webview_window("main") {
+            Some(window) if window.is_visible().unwrap_or(true) => continue,
+            // A closed console with unsaved forms retains its former grace period.
+            Some(_) => Duration::from_secs(5*60),
+            None => idle(),
+        };
+        notion.stop_if_idle(delay);
     }).map_err(|_| "Backend watcher could not start.".to_string())?;
     Ok(())
 }
@@ -58,7 +68,7 @@ impl Notion {
         let mut slot = self.backend.lock().map_err(|_| "Backend lock unavailable.")?;
         self.touch();
         let alive = slot.as_mut().is_some_and(|b| matches!(b.child.try_wait(), Ok(None)));
-        if !alive { *slot = Some(Backend::spawn(&self.runtime, &self.data, true)?); }
+        if !alive { *slot = Some(Backend::spawn(&self.runtime, &self.data, self.data.join("registry.db").exists())?); }
         let backend = slot.as_mut().expect("backend started above");
         let result = backend.request(method, params);
         // A backend that stopped answering is replaced on the next request instead of asking for an app restart.
@@ -71,9 +81,9 @@ impl Notion {
         if let Ok(mut slot) = self.backend.lock() { slot.take(); }
     }
 
-    fn stop_if_idle(&self) {
+    fn stop_if_idle(&self, delay:Duration) {
         if self.holds.load(Ordering::SeqCst) > 0 { return; }
-        if self.last_used.lock().map(|at| at.elapsed() < idle()).unwrap_or(true) { return; }
+        if self.last_used.lock().map(|at| at.elapsed() < delay).unwrap_or(true) { return; }
         let Ok(mut slot) = self.backend.try_lock() else { return }; // a request is running
         let Some(backend) = slot.as_mut() else { return };
         // A Notion sign-in waits for the browser on the backend's local callback port.

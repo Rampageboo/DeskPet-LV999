@@ -39,6 +39,14 @@ export class MessageBoards{
    if(!route||route.revision!==value.route_revision)throw new DomainError('ROUTE_CONFLICT','Select the current exact project route.');
    let row=this.row(value.project_key);
    if(!row){this.store.db.prepare('INSERT OR IGNORE INTO message_boards(project_key,workspace_id,root_page_id,route_revision,setup_key) VALUES(?,?,?,?,?)').run(route.project_key,route.workspace_id,route.root_page.id,route.revision,randomUUID());row=this.row(value.project_key)!;}
+   if(row.workspace_id!==route.workspace_id||row.root_page_id!==route.root_page.id||row.route_revision!==route.revision){
+    // Only an explicit setup against the current revision can bind a board again.
+    // Preserve an existing board when only the route metadata changed; leave old content
+    // untouched and create a new board when the actual workspace/root changed.
+    const sameTarget=row.workspace_id===route.workspace_id&&row.root_page_id===route.root_page.id;
+    this.store.db.prepare('UPDATE message_boards SET workspace_id=?,root_page_id=?,route_revision=?,page_id=?,url=?,setup_key=? WHERE project_key=?').run(route.workspace_id,route.root_page.id,route.revision,sameTarget?row.page_id:null,sameTarget?row.url:null,sameTarget?row.setup_key:randomUUID(),route.project_key);
+    row=this.row(value.project_key)!;
+   }
    this.current(value.project_key);
    if(!row.page_id){
     const request:Mutation={target:{project_key:route.project_key,route_revision:route.revision},idempotency_key:row.setup_key,operation:{kind:'create_page',parent_page_id:route.root_page.id,title:'留言板',text:intro}};

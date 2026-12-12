@@ -9,6 +9,7 @@ apps/desktop/src-tauri/gen/
 *.key
 *.key.pub
 test-results/
+artifacts/smoke/
 playwright-report/
 coverage/
 *.db
