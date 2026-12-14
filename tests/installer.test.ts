@@ -19,8 +19,22 @@ it('keeps legacy LV999 installation and registry identity separate from the new 
 it('never recursively deletes user data during uninstall and isolates shortcuts', () => {
   expect(/RmDir\s+\/r\b/i.test(template)).toBe(false);
   expect(template).not.toContain('DeleteAppDataCheckbox');
-  expect(template).not.toContain('${PRODUCTNAME}.lnk');
-  expect(template).toContain('${PRODUCTNAME} (Notion).lnk');
+  expect(template).toContain('!macro RemoveDeskPetShortcut LINK');
+  expect(template).toContain('IsShortcutTarget "${LINK}" "$INSTDIR\\${MAINBINARYNAME}.exe"');
+});
+it('creates plain DeskPet links and migrates owned shortcuts before skipping update-mode creation', () => {
+  const links = template.split('\n').filter(line => line.trimStart().startsWith('CreateShortcut '));
+  expect(links).toHaveLength(3);
+  for (const link of links) expect(link).toContain('${PRODUCTNAME}.lnk"');
+  expect(template).not.toContain('CreateShortcut "$DESKTOP\\${PRODUCTNAME} (Notion)');
+  const migration = template.split('!macro RefreshDeskPetShortcut DIRECTORY')[1].split('!macroend')[0];
+  expect(migration).toContain('IsShortcutTarget "${DIRECTORY}\\${PRODUCTNAME} (Notion).lnk"');
+  expect(migration).toContain('${IfNot} ${FileExists} "${DIRECTORY}\\${PRODUCTNAME}.lnk"');
+  expect(migration).toContain('Rename "${DIRECTORY}\\${PRODUCTNAME} (Notion).lnk" "${DIRECTORY}\\${PRODUCTNAME}.lnk"');
+  for (const name of ['Desktop', 'StartMenu']) {
+    const body = template.split('Function CreateOrUpdate' + name + 'Shortcut\n')[1].split('FunctionEnd')[0];
+    expect(body.split('; Skip creating shortcut')[0]).toContain('!insertmacro RefreshDeskPetShortcut');
+  }
 });
 it('packages the runtime and uses only the new signed updater channel', () => {
   expect(config.bundle.resources).toEqual({ 'runtime/': 'runtime/' });

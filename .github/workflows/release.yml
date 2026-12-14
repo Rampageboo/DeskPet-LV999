@@ -48,8 +48,9 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: DeskPet LV999 ${{ github.ref_name }}
           releaseBody: |
-            ## DeskPet LV999 0.9.0 · Windows x64
+            ## DeskPet LV999 0.9.1 · Windows x64
 
+            - 桌面和开始菜单快捷方式统一为「DeskPet LV999」，保留 Notion 工作区功能。
             - 单击轻触，双击逗玩，停留时桌宠会注意到你。不按键来回滑动即可抚摸，按住左键仍能拖动。菜单移到右键。
             - 桌宠默认不置顶，可在托盘或「桌宠」页切换。电量角标只在悬停时短暂出现，任务栏电量条默认关闭。
             - 电量改为按需读取，启动和闲置期间不再定时访问接收器。需要自动监测时，请在「设备电量」开启「使用电脑时自动读取」。

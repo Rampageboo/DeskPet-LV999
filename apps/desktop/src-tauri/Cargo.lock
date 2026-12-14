@@ -2262,7 +2262,7 @@ dependencies = [
 
 [[package]]
 name = "lv999-desktop"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "lv999-battery",
  "serde_json",

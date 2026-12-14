@@ -400,6 +400,52 @@ Var AppStartMenuFolder
 !endif
 !insertmacro MUI_PAGE_STARTMENU Application $AppStartMenuFolder
 
+; Rename the previous display label only when the shortcut belongs to
+; this installation. Never replace another program's unsuffixed shortcut.
+!macro RefreshDeskPetShortcut DIRECTORY
+  ${If} ${FileExists} "${DIRECTORY}\${PRODUCTNAME} (Notion).lnk"
+    !insertmacro IsShortcutTarget "${DIRECTORY}\${PRODUCTNAME} (Notion).lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
+    Pop $0
+    ${If} $0 != 1
+    ${AndIf} $OldMainBinaryName != ""
+      !insertmacro IsShortcutTarget "${DIRECTORY}\${PRODUCTNAME} (Notion).lnk" "$INSTDIR\$OldMainBinaryName"
+      Pop $0
+    ${EndIf}
+    ${If} $0 = 1
+      ${IfNot} ${FileExists} "${DIRECTORY}\${PRODUCTNAME}.lnk"
+        Rename "${DIRECTORY}\${PRODUCTNAME} (Notion).lnk" "${DIRECTORY}\${PRODUCTNAME}.lnk"
+      ${Else}
+        !insertmacro IsShortcutTarget "${DIRECTORY}\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
+        Pop $0
+        ${If} $0 = 1
+          Delete "${DIRECTORY}\${PRODUCTNAME} (Notion).lnk"
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+
+  ${If} ${FileExists} "${DIRECTORY}\${PRODUCTNAME}.lnk"
+    ${If} $OldMainBinaryName != ""
+    ${AndIf} $OldMainBinaryName != "${MAINBINARYNAME}.exe"
+      !insertmacro IsShortcutTarget "${DIRECTORY}\${PRODUCTNAME}.lnk" "$INSTDIR\$OldMainBinaryName"
+      Pop $0
+      ${If} $0 = 1
+        !insertmacro SetShortcutTarget "${DIRECTORY}\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
+      ${EndIf}
+    ${EndIf}
+    StrCpy $R0 1
+  ${EndIf}
+!macroend
+
+!macro RemoveDeskPetShortcut LINK
+  !insertmacro IsShortcutTarget "${LINK}" "$INSTDIR\${MAINBINARYNAME}.exe"
+  Pop $0
+  ${If} $0 = 1
+    !insertmacro UnpinShortcut "${LINK}"
+    Delete "${LINK}"
+  ${EndIf}
+!macroend
+
 ; 7. Installation page
 !insertmacro MUI_PAGE_INSTFILES
 
@@ -810,26 +856,14 @@ Section Uninstall
 
     ; Remove start menu shortcut
     !insertmacro MUI_STARTMENU_GETFOLDER Application $AppStartMenuFolder
-    !insertmacro IsShortcutTarget "$SMPROGRAMS\$AppStartMenuFolder\${PRODUCTNAME} (Notion).lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
-    Pop $0
-    ${If} $0 = 1
-      !insertmacro UnpinShortcut "$SMPROGRAMS\$AppStartMenuFolder\${PRODUCTNAME} (Notion).lnk"
-      Delete "$SMPROGRAMS\$AppStartMenuFolder\${PRODUCTNAME} (Notion).lnk"
+    !insertmacro RemoveDeskPetShortcut "$SMPROGRAMS\$AppStartMenuFolder\${PRODUCTNAME}.lnk"
+    !insertmacro RemoveDeskPetShortcut "$SMPROGRAMS\$AppStartMenuFolder\${PRODUCTNAME} (Notion).lnk"
+    !insertmacro RemoveDeskPetShortcut "$SMPROGRAMS\${PRODUCTNAME}.lnk"
+    !insertmacro RemoveDeskPetShortcut "$SMPROGRAMS\${PRODUCTNAME} (Notion).lnk"
+    !insertmacro RemoveDeskPetShortcut "$DESKTOP\${PRODUCTNAME}.lnk"
+    !insertmacro RemoveDeskPetShortcut "$DESKTOP\${PRODUCTNAME} (Notion).lnk"
+    ${If} $AppStartMenuFolder != ""
       RMDir "$SMPROGRAMS\$AppStartMenuFolder"
-    ${EndIf}
-    !insertmacro IsShortcutTarget "$SMPROGRAMS\${PRODUCTNAME} (Notion).lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
-    Pop $0
-    ${If} $0 = 1
-      !insertmacro UnpinShortcut "$SMPROGRAMS\${PRODUCTNAME} (Notion).lnk"
-      Delete "$SMPROGRAMS\${PRODUCTNAME} (Notion).lnk"
-    ${EndIf}
-
-    ; Remove desktop shortcuts
-    !insertmacro IsShortcutTarget "$DESKTOP\${PRODUCTNAME} (Notion).lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
-    Pop $0
-    ${If} $0 = 1
-      !insertmacro UnpinShortcut "$DESKTOP\${PRODUCTNAME} (Notion).lnk"
-      Delete "$DESKTOP\${PRODUCTNAME} (Notion).lnk"
     ${EndIf}
   ${EndIf}
 
@@ -882,24 +916,11 @@ Function un.SkipIfPassive
 FunctionEnd
 
 Function CreateOrUpdateStartMenuShortcut
-  ; We used to use product name as MAINBINARYNAME
-  ; migrate old shortcuts to target the new MAINBINARYNAME
   StrCpy $R0 0
-
-  !insertmacro IsShortcutTarget "$SMPROGRAMS\$AppStartMenuFolder\${PRODUCTNAME} (Notion).lnk" "$INSTDIR\$OldMainBinaryName"
-  Pop $0
-  ${If} $0 = 1
-    !insertmacro SetShortcutTarget "$SMPROGRAMS\$AppStartMenuFolder\${PRODUCTNAME} (Notion).lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
-    StrCpy $R0 1
+  ${If} $AppStartMenuFolder != ""
+    !insertmacro RefreshDeskPetShortcut "$SMPROGRAMS\$AppStartMenuFolder"
   ${EndIf}
-
-  !insertmacro IsShortcutTarget "$SMPROGRAMS\${PRODUCTNAME} (Notion).lnk" "$INSTDIR\$OldMainBinaryName"
-  Pop $0
-  ${If} $0 = 1
-    !insertmacro SetShortcutTarget "$SMPROGRAMS\${PRODUCTNAME} (Notion).lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
-    StrCpy $R0 1
-  ${EndIf}
-
+  !insertmacro RefreshDeskPetShortcut "$SMPROGRAMS"
   ${If} $R0 = 1
     Return
   ${EndIf}
@@ -915,21 +936,18 @@ Function CreateOrUpdateStartMenuShortcut
 
   !if "${STARTMENUFOLDER}" != ""
     CreateDirectory "$SMPROGRAMS\$AppStartMenuFolder"
-    CreateShortcut "$SMPROGRAMS\$AppStartMenuFolder\${PRODUCTNAME} (Notion).lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
-    !insertmacro SetLnkAppUserModelId "$SMPROGRAMS\$AppStartMenuFolder\${PRODUCTNAME} (Notion).lnk"
+    CreateShortcut "$SMPROGRAMS\$AppStartMenuFolder\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
+    !insertmacro SetLnkAppUserModelId "$SMPROGRAMS\$AppStartMenuFolder\${PRODUCTNAME}.lnk"
   !else
-    CreateShortcut "$SMPROGRAMS\${PRODUCTNAME} (Notion).lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
-    !insertmacro SetLnkAppUserModelId "$SMPROGRAMS\${PRODUCTNAME} (Notion).lnk"
+    CreateShortcut "$SMPROGRAMS\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
+    !insertmacro SetLnkAppUserModelId "$SMPROGRAMS\${PRODUCTNAME}.lnk"
   !endif
 FunctionEnd
 
 Function CreateOrUpdateDesktopShortcut
-  ; We used to use product name as MAINBINARYNAME
-  ; migrate old shortcuts to target the new MAINBINARYNAME
-  !insertmacro IsShortcutTarget "$DESKTOP\${PRODUCTNAME} (Notion).lnk" "$INSTDIR\$OldMainBinaryName"
-  Pop $0
-  ${If} $0 = 1
-    !insertmacro SetShortcutTarget "$DESKTOP\${PRODUCTNAME} (Notion).lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
+  StrCpy $R0 0
+  !insertmacro RefreshDeskPetShortcut "$DESKTOP"
+  ${If} $R0 = 1
     Return
   ${EndIf}
 
@@ -942,6 +960,6 @@ Function CreateOrUpdateDesktopShortcut
     ${EndIf}
   ${EndIf}
 
-  CreateShortcut "$DESKTOP\${PRODUCTNAME} (Notion).lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
-  !insertmacro SetLnkAppUserModelId "$DESKTOP\${PRODUCTNAME} (Notion).lnk"
+  CreateShortcut "$DESKTOP\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
+  !insertmacro SetLnkAppUserModelId "$DESKTOP\${PRODUCTNAME}.lnk"
 FunctionEnd
