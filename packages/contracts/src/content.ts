@@ -32,6 +32,16 @@ export const ContentReadInput=z.object({workspace_id:Id,kind:z.enum(['page_tree'
   resource_id:Id.optional(),start_cursor:z.string().max(200).optional(),filter:JsonObject.optional(),max_depth:z.number().int().min(0).max(8).default(2)}).strict();
 export type Mutation=z.infer<typeof MutationRequest>;
 export type MutationOp=z.infer<typeof ContentOperation>;
+export function needsApproval(kind: MutationOp['kind']) {
+  return ['trash_page','restore_page','delete_block','update_data_source'].includes(kind);
+}
+export type OperationStatus = {
+  workspace_id: string; kind: MutationOp['kind']; state: string; error_code: string | null; updated_at: string;
+};
+export type PendingChanges = {
+  plans: (MutationPlan & {actor:string; approved_until:number|null})[];
+  operations: (OperationStatus & {actor:string; retry_key:string})[];
+};
 export type ContentRead=z.infer<typeof ContentReadInput>;
 export type ContentCaller={actor:'human'|'claude'|'codex'|'mcp';write_workspace_ids:string[]|'owner';project_keys?:string[];
   limited_board?:{append_page_id?:string;create_parent_id?:string;validate:()=>void}};

@@ -4,7 +4,7 @@
 // launcher. Existing profiles still prepare the launcher and recover interrupted updates at login.
 // A new pet-only installation has no Notion state to maintain until the first console request.
 use std::{io::{BufRead, BufReader, Write}, path::{Path, PathBuf}, process::{Child, ChildStdin, Command, Stdio},
-    sync::{atomic::{AtomicUsize, Ordering}, mpsc, Arc, Mutex}, time::{Duration, Instant}};
+    sync::{atomic::{AtomicBool, AtomicUsize, Ordering}, mpsc, Arc, Mutex}, time::{Duration, Instant}};
 use tauri::{AppHandle, Manager};
 
 const IDLE: Duration = Duration::from_secs(12);
@@ -22,13 +22,14 @@ pub fn setup(app: &AppHandle) -> Result<(), String> {
     let existing = data.join("registry.db").exists() || data.join("managed-mcp").exists();
     let backend = if existing { Backend::spawn(&runtime, &data, false).ok() } else { None };
     let notion = Arc::new(Notion { backend: Mutex::new(backend), runtime, data,
-        last_used: Mutex::new(Instant::now()), holds: AtomicUsize::new(0) });
+        last_used: Mutex::new(Instant::now()), holds: AtomicUsize::new(0), active: AtomicBool::new(false) });
     app.manage(notion.clone());
     let app = app.clone();
     std::thread::Builder::new().name("notion-idle".into()).spawn(move || loop {
         std::thread::sleep(IDLE_CHECK);
         if !notion.backend.try_lock().is_ok_and(|slot| slot.is_some()) { continue; }
         let delay=match app.get_webview_window("main") {
+            _ if !notion.active.load(Ordering::Acquire) => idle(),
             Some(window) if window.is_visible().unwrap_or(true) => continue,
             // A closed console with unsaved forms retains its former grace period.
             Some(_) => Duration::from_secs(5*60),
@@ -51,6 +52,8 @@ pub struct Notion {
     last_used: Mutex<Instant>,
     /// Work that must keep the backend up between requests (an app update holding its lease).
     holds: AtomicUsize,
+    /// Only a Notion page needs to keep the management process running.
+    active: AtomicBool,
 }
 pub type SharedBackend = Arc<Notion>;
 
@@ -59,6 +62,10 @@ pub struct Hold(SharedBackend);
 impl Drop for Hold { fn drop(&mut self) { self.0.holds.fetch_sub(1, Ordering::SeqCst); self.0.touch(); } }
 
 impl Notion {
+    fn set_active(&self, active: bool) {
+        if self.active.swap(active, Ordering::AcqRel) != active { self.touch(); }
+    }
+
     fn touch(&self) { if let Ok(mut at) = self.last_used.lock() { *at = Instant::now(); } }
 
     pub fn hold(self: &Arc<Self>) -> Hold { self.holds.fetch_add(1, Ordering::SeqCst); Hold(self.clone()) }
@@ -85,11 +92,14 @@ impl Notion {
         if self.holds.load(Ordering::SeqCst) > 0 { return; }
         if self.last_used.lock().map(|at| at.elapsed() < delay).unwrap_or(true) { return; }
         let Ok(mut slot) = self.backend.try_lock() else { return }; // a request is running
+        if self.holds.load(Ordering::SeqCst) > 0 ||
+            self.last_used.lock().map(|at| at.elapsed() < delay).unwrap_or(true) { return; }
         let Some(backend) = slot.as_mut() else { return };
         // A Notion sign-in waits for the browser on the backend's local callback port.
         let phase = backend.request("oauth_status", serde_json::Value::Null).ok().and_then(|v| v["data"]["phase"].as_str().map(String::from));
         if matches!(phase.as_deref(), Some("awaiting" | "exchanging")) { drop(slot); self.touch(); return; }
-        slot.take();
+        if self.holds.load(Ordering::SeqCst) == 0 &&
+            self.last_used.lock().is_ok_and(|at| at.elapsed() >= delay) { slot.take(); }
     }
 }
 
@@ -145,6 +155,15 @@ impl Backend {
 }
 impl Drop for Backend {
     fn drop(&mut self) { let _ = self.child.kill(); let _ = self.child.wait(); }
+}
+
+#[tauri::command]
+pub fn notion_active(window: tauri::WebviewWindow, state: tauri::State<'_, SharedBackend>, active: bool) {
+    if window.label() == "main" { state.set_active(active); }
+}
+
+pub fn console_closed(app: &AppHandle) {
+    if let Some(state) = app.try_state::<SharedBackend>() { state.set_active(false); }
 }
 
 #[tauri::command]

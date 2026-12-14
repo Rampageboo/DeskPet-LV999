@@ -27,7 +27,10 @@ use windows_sys::Win32::{
 pub struct Packs(Mutex<Vec<(String, String)>>);
 
 pub fn rescan(app: &AppHandle) {
-    let list = look::list(app);
+    update_packs(app, look::list(app));
+}
+
+pub fn update_packs(app: &AppHandle, list: Vec<(String, String)>) {
     *app.state::<Packs>().0.lock().unwrap() = list;
 }
 
@@ -200,7 +203,14 @@ impl Layout {
     }
 }
 
-unsafe extern "system" fn owner(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM, _id: usize, data: usize) -> LRESULT {
+unsafe extern "system" fn owner(
+    hwnd: HWND,
+    msg: u32,
+    w: WPARAM,
+    l: LPARAM,
+    _id: usize,
+    data: usize,
+) -> LRESULT {
     let layout = &*(data as *const Layout);
     if let Ok(Some(result)) = std::panic::catch_unwind(|| layout.draw(msg, l)) {
         return result;
@@ -264,7 +274,8 @@ pub fn show(app: &AppHandle, x: i32, y: i32, visible: bool) -> Result<Option<Str
         };
         rows.push(Row { action: action.into(), title: title.into(), icon, detail, color });
     };
-    let mode = if app.get_webview_window(crate::pet::PET).is_some() { "兼容模式" } else { "轻量模式" };
+    let mode =
+        if app.get_webview_window(crate::pet::PET).is_some() { "兼容模式" } else { "轻量模式" };
     let status = if visible { "桌面显示中" } else { "桌宠已隐藏" };
     push(
         "",
@@ -276,21 +287,29 @@ pub fn show(app: &AppHandle, x: i32, y: i32, visible: bool) -> Result<Option<Str
     push("console", "打开控制台", icon!("home"), p.accent, Detail::Plain);
     push("jump:Shelf", "文件架", icon!("shelf"), p.gold, Detail::Plain);
     let (level, low) = power.unwrap_or_default();
-    push("jump:Battery", "设备电量", icon!("battery"), if low { p.danger } else { p.green }, Detail::Text(level));
+    push(
+        "jump:Battery",
+        "设备电量",
+        icon!("battery"),
+        if low { p.danger } else { p.green },
+        Detail::Text(level),
+    );
     push("", "", &[], 0, Detail::Line);
     push("pet", "显示桌宠", icon!("eye"), p.accent, Detail::Toggle(visible));
+    push(
+        "pin",
+        "桌宠置顶",
+        icon!("pin"),
+        p.accent,
+        Detail::Toggle(crate::pet::options(app)["alwaysOnTop"] == true),
+    );
     push("looks", "桌宠形象", icon!("pet"), p.accent, Detail::Text(name.into()));
     push("taskbar", "任务栏电量条", icon!("strip"), p.accent, Detail::Toggle(taskbar::enabled(app)));
     push("", "", &[], 0, Detail::Line);
     push("jump:Settings", "设置", icon!("settings"), p.muted, Detail::Plain);
     push("quit", "退出应用", icon!("exit"), p.danger, Detail::Plain);
-    push(
-        "look:",
-        "内置小猫",
-        if selected.is_empty() { icon!("check") } else { &[] },
-        p.accent,
-        Detail::Pack(selected.is_empty()),
-    );
+    push("jump:Library", "打开桌宠图鉴", icon!("pet"), p.accent, Detail::Plain);
+    push("", "", &[], 0, Detail::Line);
     for (id, label) in app.state::<Packs>().0.lock().unwrap().iter() {
         let title = if label == id { id.clone() } else { format!("{label}（{id}）") };
         push(
@@ -301,12 +320,22 @@ pub fn show(app: &AppHandle, x: i32, y: i32, visible: bool) -> Result<Option<Str
             Detail::Pack(selected == id),
         );
     }
+    for entry in look::BUILTINS.iter() {
+        let id = entry["id"].as_str().unwrap();
+        push(
+            &format!("look:{id}"),
+            entry["name"].as_str().unwrap(),
+            if selected == id { icon!("check") } else { &[] },
+            p.accent,
+            Detail::Pack(selected == id),
+        );
+    }
     push("", "", &[], 0, Detail::Line);
     push("jump:Pet", "桌宠设置", icon!("settings"), p.accent, Detail::Plain);
     push("recover-pet", "找回桌宠", icon!("locate"), p.accent, Detail::Plain);
     push("looks-open", "打开形象文件夹", icon!("shelf"), p.gold, Detail::Plain);
     push("looks-rescan", "重新扫描", icon!("refresh"), p.accent, Detail::Plain);
-    let split = rows.iter().position(|row| row.action == "look:").ok_or(())?;
+    let split = rows.iter().position(|row| row.action == "jump:Library").ok_or(())?;
 
     unsafe {
         // A hidden owner at the click location provides the correct monitor DPI,

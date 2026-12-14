@@ -1,0 +1,37 @@
+/* Local SVG joints also used by scripts/render-companion.mjs for the native frames. */
+.creature .cat-head { transform-origin:80px 102px }
+.pose-blink .cat-eye { transform:scaleY(.08) }
+.pose-stretch .cat-body { transform:scale(1.009,.982) }
+.pose-stretch .cat-tail { transform:rotate(7deg) }
+.pose-swish .cat-body { transform:scale(1.014,.967) }
+.pose-swish .cat-tail { transform:rotate(13deg) }
+.pose-peek .cat-head { transform:translate(2px,1px) rotate(5deg) }
+.pose-peek .cat-tail { transform:rotate(8deg) }
+.pose-peek .cat-eye { transform:translateX(1.5px) }
+.pose-snuggle .cat-body, .pose-nuzzle .cat-body { transform:scale(1.018,.966) }
+.pose-snuggle .cat-head { transform:translate(-3px,3px) rotate(-7deg) }
+.pose-snuggle .cat-tail { transform:rotate(7deg) }
+.pose-nuzzle .cat-head { transform:translate(3px,3px) rotate(7deg) }
+.pose-nuzzle .cat-tail { transform:rotate(-7deg) }
+.pose-press .cat-head { transform:translateY(6px) rotate(-3deg) }
+.pose-press .cat-eye { transform:scaleY(.11) }
+.pose-press .cat-body { transform:scale(1.035,.94) }
+.pose-press .cat-tail { transform:rotate(-9deg) }
+.pose-pop .cat-eye { transform:scale(1.12,1.17) translateY(-1px) }
+.pose-pop .cat-body { transform:scale(.974,1.014) }
+.pose-pop .cat-tail { transform:rotate(5deg) }
+.pose-drowsy .cat-eye { transform:scaleY(.45) }
+.pose-drowsy .cat-head { transform:translateY(3px) rotate(-2deg) }
+.pose-drowsy .cat-body { transform:scale(1.01,.98) }
+.pose-nod .cat-head { transform:translateY(7px) rotate(-5deg) }
+.pose-nod .cat-eye { transform:scaleY(.07) }
+.pose-nod .cat-body { transform:scale(1.02,.94) }
+.pose-nod .cat-tail { transform:rotate(-6deg) }
+.pose-sleep .cat-head { transform:translateY(8px) rotate(-5deg) }
+.pose-sleep .cat-body { transform:scale(1.025,.92) }
+.pose-sleep .cat-tail { transform:rotate(-8deg) }
+.pose-held .cat-head { transform:translateY(1px) rotate(3deg) }
+.pose-held .cat-body { transform:scale(.97,1.008) }
+.pose-held .cat-tail { transform:rotate(-5deg) }
+.pose-held .cat-eye { transform:translateY(2px) }
+.pose-held > ellipse { display:none }

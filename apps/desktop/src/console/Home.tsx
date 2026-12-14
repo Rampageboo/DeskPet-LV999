@@ -1,3 +1,4 @@
+import { eventName } from '../features/notion/labels.js';
 import type { ConsoleContext } from './pages.js';
 import { NavIcon } from '../components/NavIcon.js';
 import { isLow, kindIcon, stripDevices, knownPercent, levelText } from '../features/battery/rules.js';
@@ -28,7 +29,7 @@ function BatteryCard({ open }: { open: () => void }) {
   const devices = stripDevices(reading.devices ?? []).sort((a,b) => Number(isLow(b)) - Number(isLow(a)) || Number(a.asleep) - Number(b.asleep));
   return <Card icon="Battery" title="设备电量" action={{ label: '全部', run: open }}>
     {reading.error ? <p className="card-note">{reading.error}</p>
-      : !reading.devices ? <p className="card-note">读取中…</p>
+      : !reading.devices ? <p className="card-note">{reading.pending ? '读取中…' : '尚未读取。打开「设备电量」可立即查看。'}</p>
       : !devices.length ? <p className="card-note">{reading.devices.some(d => d.connected) ? '设备已连接，暂未获取电量。' : '现在没有连接的无线设备。'}</p>
       : <ul className="meter-list">{devices.slice(0, 4).map(d => <li key={d.key} className={isLow(d) ? 'low' : d.charging ? 'charging' : ''}>
           <span className="meter-icon" aria-hidden="true">{kindIcon[d.kind]}</span>
@@ -59,24 +60,29 @@ function ShelfCard({ open }: { open: () => void }) {
 }
 
 function NotionCard({ ctx }: { ctx: ConsoleContext }) {
-  const { data, error } = ctx.notion;
-  const needsSetup = data && (!data.workspaces.length || data.workspaces.some(w => w.status !== 'Connected'));
-  return <Card wide icon="Workspaces" title="Notion" action={{ label: '工作区', run: () => ctx.navigate('Workspaces') }}>
-    {error ? <div className="inline-cta"><span>暂时无法连接 Notion，桌宠和本地功能仍可使用。</span>
-      <button disabled={ctx.notion.loading} onClick={() => void ctx.notion.refresh()}>重新连接</button></div>
-      : !data ? <p className="card-note">正在连接…</p>
-      : <div className="notion-body"><div>
-        <dl className="stats">
-          <div><dt>工作区</dt><dd>{data.workspaces.length}</dd></div>
-          <div><dt>项目</dt><dd>{data.projects.length}</dd></div>
-          <div><dt>状态</dt><dd className={`state ${data.backend.status === 'Running' ? 'good' : ''}`}>{data.backend.status === 'Running' ? '运行中' : data.backend.status}</dd></div>
-        </dl>
-        {needsSetup ? <div className="inline-cta"><span>{data.workspaces.length ? '有工作区需要重新授权' : '还没有连接任何工作区'}</span>
-          <button className="primary" onClick={() => ctx.navigate('Workspaces')}>去连接</button></div> : null}
-        </div>
-        <div className="recent-activity"><div><strong>最近活动</strong><button className="ghost" onClick={() => ctx.navigate('Logs')}>查看日志 ›</button></div>
-        {data.activity.length ? <ul className="timeline">{data.activity.slice(0, 3).map((event, i) => <li key={`${event.time}-${i}`} className={event.level}>
-          <span>{event.action}</span><time>{new Date(event.time).toLocaleTimeString()}</time></li>)}</ul> : <p className="card-note">暂无活动记录</p>}</div>
-      </div>}
+  const { data, error, loading, refresh } = ctx.notion;
+  const connected = data?.workspaces.filter(w => w.status === 'Connected').length ?? 0;
+  return <Card wide icon="Workspaces" title="Notion" action={{ label: '管理工作区', run: () => ctx.navigate('Workspaces') }}>
+    <div className="notion-home">
+      <div>
+        {data ? <dl className="stats">
+          <div><dt>已验证工作区</dt><dd>{connected} / {data.workspaces.length}</dd></div>
+          <div><dt>项目路由</dt><dd>{data.projects.length}</dd></div>
+          <div><dt>可写工作区</dt><dd>{data.workspaces.filter(w=>w.write_enabled).length}</dd></div>
+        </dl> : <p>连接工作区后，可按项目打开页面，或为 AI 客户端配置独立权限。</p>}
+        <p className="card-note" role="status">{error ? '管理服务暂不可用，其他桌面功能不受影响。'
+          : loading ? '正在读取本地状态…' : data ? '上次读取于 ' + new Date(data.captured_at).toLocaleTimeString('zh-CN') : '打开 Notion 功能时才读取连接状态。'}</p>
+      </div>
+      <div className="workspace-actions">
+        <button disabled={loading} onClick={() => void refresh()}>{error ? '重新连接' : data ? '刷新状态' : '读取状态'}</button>
+        <button onClick={() => ctx.navigate('Content')}>浏览内容</button>
+        <button onClick={() => ctx.navigate('Clients')}>AI 客户端</button>
+      </div>
+    </div>
+    {!!data?.activity.length && <div className="recent-activity"><div><strong>最近活动</strong>
+      <button className="ghost" onClick={() => ctx.navigate('Logs')}>查看日志 ›</button></div>
+      <ul className="timeline">{data.activity.slice(0, 3).map((event,i) => <li key={event.time + i} className={event.level}>
+        <span>{eventName(event.action)}</span><time>{new Date(event.time).toLocaleTimeString('zh-CN')}</time></li>)}</ul>
+    </div>}
   </Card>;
 }

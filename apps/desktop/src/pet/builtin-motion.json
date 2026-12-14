@@ -1,0 +1,46 @@
+{
+  "animations": {
+    "idle":    { "fps": 1, "frames": ["idle"] },
+    "fidget":  { "fps": 9, "frames": ["stretch","swish","peek","peek","peek","swish","stretch","blink","idle"] },
+    "hover":   { "fps": 12, "frames": ["peek","peek","peek","peek","peek","peek","peek","peek"] },
+    "petting": { "fps": 14, "frames": ["happy","snuggle","snuggle","snuggle","snuggle","happy","nuzzle","nuzzle","nuzzle","nuzzle","happy","snuggle","snuggle","happy","happy","happy","happy"] },
+    "sleep":   { "fps": 1, "frames": ["sleep"] },
+    "worried": { "fps": 1, "frames": ["worried"] },
+    "poke":    { "fps": 14, "frames": ["blink","press","pop","pop","peek","stretch","idle"] },
+    "happy":   { "fps": 18, "frames": ["happy","press","spring","hop","high","high","hop","spring","press","happy","spring","hop","spring","press","happy","happy","happy","happy","happy","happy","happy","happy","happy","happy","happy","blink","idle"] },
+    "drag":    { "fps": 1, "frames": ["held"] },
+    "land":    { "fps": 18, "frames": ["press","stretch","pop","bounce","stretch","blink","idle"] }
+  },
+  "transitions": {
+    "idle>hover":   { "fps": 16, "frames": ["blink","pop"] },
+    "idle>petting": { "fps": 18, "frames": ["blink","press"] },
+    "idle>sleep":   { "fps": 9, "frames": ["idle","stretch","drowsy","blink","drowsy","stretch","drowsy","drowsy","nod","sleep"] },
+    "sleep>idle":   { "fps": 13, "frames": ["sleep","nod","drowsy","blink","stretch","pop","peek","idle"] },
+    "idle>drag":    { "fps": 24, "frames": ["stretch","lift","held"] },
+    "drag>land":    { "fps": 24, "frames": ["held","lift","stretch","press"] },
+    "idle>worried": { "fps": 14, "frames": ["blink","pop","peek","worried"] },
+    "worried>idle": { "fps": 12, "frames": ["worried","drowsy","blink","stretch","idle"] }
+  },
+  "poses": {
+    "blink":   { "mood": "idle" },
+    "stretch": { "mood": "idle" },
+    "swish":   { "mood": "idle" },
+    "peek":    { "mood": "idle" },
+    "press":   { "mood": "idle" },
+    "pop":     { "mood": "idle" },
+    "drowsy":  { "mood": "idle" },
+    "nod":     { "mood": "idle" },
+    "sleep":   { "mood": "sleepy" },
+    "idle":    { "mood": "idle" },
+    "happy":   { "mood": "happy" },
+    "snuggle": { "mood": "happy" },
+    "nuzzle":  { "mood": "happy" },
+    "worried": { "mood": "worried" },
+    "held":    { "mood": "idle", "lift": 9 },
+    "lift":    { "image": "held", "lift": 4 },
+    "spring":  { "image": "happy", "lift": 4 },
+    "hop":     { "image": "happy", "lift": 9 },
+    "high":    { "image": "happy", "lift": 12 },
+    "bounce":  { "image": "pop", "lift": 3 }
+  }
+}

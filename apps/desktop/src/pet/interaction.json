@@ -1,0 +1,8 @@
+{
+  "hoverMs": 420,
+  "batteryDelayMs": 1250,
+  "batteryShowMs": 2400,
+  "strokeGapMs": 650,
+  "repeatMs": 1750,
+  "markMs": 820
+}

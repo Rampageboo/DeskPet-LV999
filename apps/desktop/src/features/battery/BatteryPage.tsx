@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { deviceState, filterDevices, isLow, kindIcon, knownPercent, levelText, type BatteryFilter } from './rules.js';
 import { useBattery } from './useBattery.js';
 import { BatteryRefreshButton } from './BatteryRefreshButton.js';
+import { usePet } from '../../pet/usePet.js';
 import './battery.css';
 
 const filters: { id: BatteryFilter; label: string }[] = [
@@ -11,6 +12,8 @@ const filters: { id: BatteryFilter; label: string }[] = [
 /** Every device the readers know about, connected ones first. */
 export function BatteryPage() {
   const reading = useBattery();
+  const { status, busy, change, error } = usePet();
+  const automatic = status?.options.batteryAuto ?? false;
   const [filter, setFilter] = useState<BatteryFilter>('all');
   const [search, setSearch] = useState('');
   const all = reading.devices ?? [];
@@ -23,9 +26,17 @@ export function BatteryPage() {
     <div className="battery-summary">
       <div><span>已连接</span><strong>{connected}<small> / {all.length} 台</small></strong></div>
       <div className={low ? 'needs-charge' : ''}><span>需要充电</span><strong>{low}<small> 台</small></strong></div>
-      <div><span>读取状态</span><strong className="battery-read-state" role="status">{reading.pending ? '正在读取…' : reading.error ? '读取失败' : reading.at ? '已更新' : '等待桌面应用'}</strong>
+      <div><span>读取状态</span><strong className="battery-read-state" role="status">{reading.pending ? '正在读取…' : reading.error ? '读取失败' : reading.at ? '已更新' : '尚未读取'}</strong>
         {reading.at ? <time dateTime={new Date(reading.at * 1000).toISOString()}>{new Date(reading.at * 1000).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</time> : null}</div>
     </div>
+    <section className="card battery-mode">
+      <label className="preference"><span>使用电脑时自动读取<small>{automatic
+        ? '每分钟最多一次。最近 15 秒没有键鼠操作时跳过，保留上次读数。'
+        : '按需读取。启动和闲置期间不查询接收器，悬停只显示上次读数。'}</small></span>
+        <input type="checkbox" role="switch" checked={automatic} disabled={!status || busy}
+          onChange={e => void change('batteryAuto', e.currentTarget.checked)} /></label>
+      {error && <p className="form-error" role="alert">{error}</p>}
+    </section>
     <div className="battery-toolbar">
       <div className="battery-filters" role="group" aria-label="筛选设备">{filters.map(f => <button key={f.id} aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>{f.label}</button>)}</div>
       <label className="battery-search"><span className="battery-sr-only">搜索设备名称或连接方式</span><input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="搜索设备或连接方式" /></label>
@@ -40,6 +51,9 @@ export function BatteryPage() {
       </li>)}</ul>
       : reading.devices ? <div className="empty"><h2>{all.length ? '没有符合条件的设备' : '没有发现支持的无线设备'}</h2><p>{all.length ? '试试其他筛选条件，或清空搜索。' : '唤醒设备并确认已连接，然后点击“立即读取”。支持 Windows 蓝牙电量、罗技 HID++ 和已适配的 ROG 接收器。'}</p>
         {all.length ? <button onClick={() => { setFilter('all'); setSearch(''); }}>显示全部设备</button> : null}</div> : null}
-    <p className="page-note">每分钟自动读取一次。电量 ≤ 15% 或设备报告低电量时提醒；充电、未连接和暂未响应的设备不会触发提醒。设备只报告电量等级时，显示等级而非百分比。任务栏电量条可在托盘菜单中开关。</p>
+    {!reading.devices && !reading.pending && !reading.error && <div className="empty">
+      <h2>查看无线设备电量</h2><p>点击右上角的「立即读取」，查看鼠标、键盘和耳机等设备的电量。</p>
+    </div>}
+    <p className="page-note">读到电量 ≤ 15% 或设备报告低电量时提醒一次。充电、未连接和暂未响应的设备不会触发提醒。任务栏电量条可在托盘菜单中开关。</p>
   </section>;
 }

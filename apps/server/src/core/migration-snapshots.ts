@@ -33,9 +33,13 @@ export class MigrationSnapshots{
  }
  list():MigrationSnapshotView[]{
   const latest=new Map<string,MigrationSnapshotView>();
-  for(const row of this.store.db.prepare('SELECT report FROM source_capture_previews ORDER BY created_at DESC,rowid DESC').all()){
+  const rows=this.store.db.prepare(`SELECT report FROM (
+    SELECT report, ROW_NUMBER() OVER (PARTITION BY project_key ORDER BY created_at DESC,rowid DESC) AS rank
+    FROM source_capture_previews) WHERE rank=1`).all();
+  const routes=new Map((rows.length?this.store.projects():[]).map(p=>[p.project_key,p]));
+  for(const row of rows){
    const report=JSON.parse(String(row.report)) as MigrationSnapshotView;if(latest.has(report.project_key))continue;
-   const route=this.store.projects().find(p=>p.project_key===report.project_key),current=Boolean(route&&route.revision===report.route_revision&&route.workspace_id===report.target_workspace_id&&route.root_page.id===report.root_page_id);
+   const route=routes.get(report.project_key),current=Boolean(route&&route.revision===report.route_revision&&route.workspace_id===report.target_workspace_id&&route.root_page.id===report.root_page_id);
    latest.set(report.project_key,{...report,route_current:current,status:current?'Needs review':'Route changed'});
   }return[...latest.values()].sort((a,b)=>a.project_key.localeCompare(b.project_key));
  }

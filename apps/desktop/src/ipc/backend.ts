@@ -3,9 +3,8 @@ import type { ConnectWorkspaceRequest, ReauthorizeWorkspaceRequest, Result, Snap
   BrowsePagesRequest, AccessiblePage, PageBatch, ProjectRoute, SaveProjectRequest, ResolveProjectRequest } from '../../../../packages/contracts/src/index.js';
 import type { ClientKind, ClientView, GeneratedConfig } from '../../../../packages/contracts/src/index.js';
 import type { OAuthStatus } from '../../../../packages/contracts/src/index.js';
-import type { ContentRead,Mutation,MutationPlan,MutationResult } from '../../../../packages/contracts/src/content.js';
+import type { ContentRead,Mutation,MutationPlan,MutationResult,OperationStatus,PendingChanges } from '../../../../packages/contracts/src/content.js';
 import type {MessageBoard} from '../../../../packages/contracts/src/boards.js';
-export const listMessageBoards=()=>invoke<Result<MessageBoard[]>>('content_request',{method:'list_message_boards',input:{}});
 export const setupMessageBoard=(projectKey:string,revision:number)=>invoke<Result<MessageBoard>>('content_request',{method:'setup_message_board',input:{project_key:projectKey,route_revision:revision}});
 export const setBoardPosting=(projectKey:string,enabled:boolean)=>invoke<Result<MessageBoard>>('content_request',{method:'set_board_posting',input:{project_key:projectKey,enabled}});
 export const readContent=(input:ContentRead)=>invoke<Result<any>>('content_request',{method:'content_read',input});
@@ -13,7 +12,9 @@ export const setWorkspaceWrites=(workspaceId:string,enabled:boolean,confirmedWor
 export const prepareMutation=(input:Mutation)=>invoke<Result<MutationPlan>>('content_request',{method:'prepare_mutation',input});
 export const approveMutation=(plan:MutationPlan)=>invoke<Result<{plan_id:string;plan_hash:string}>>('content_request',{method:'approve_mutation',input:{plan_id:plan.id,plan_hash:plan.hash,confirm:true}});
 export const executeMutation=(input:Mutation&{approval?:{plan_id:string;plan_hash:string}})=>invoke<Result<MutationResult>>('content_request',{method:'execute_mutation',input});
-export const pendingMutations=()=>invoke<Result<{plans:(MutationPlan&{actor:string})[];operations:any[]}>>('content_request',{method:'pending_mutations',input:{}});
+export const pendingMutations=()=>invoke<Result<PendingChanges>>('content_request',{method:'pending_mutations',input:{}});
+export const mutationStatus=(idempotency_key:string)=>invoke<Result<OperationStatus & {result:MutationResult|null}>>(
+  'content_request',{method:'mutation_status',input:{idempotency_key}});
 export const oauthStatus = () => invoke<Result<OAuthStatus>>('oauth_request', { method: 'oauth_status', input: {} });
 export const configureOAuth = (input: { client_id: string; client_secret?: string }) => invoke<Result<OAuthStatus>>('oauth_request', { method: 'configure_oauth', input });
 export const startOAuth = (input: { label: string; environment: 'test'|'production'; workspace_id?: string;expected_workspace_name?:string;access_role?:'source'|'target' }) => invoke<Result<{authorization_url:string}>>('oauth_request', { method: 'start_oauth', input });

@@ -79,6 +79,16 @@ it('rejects stale edits and wrong-Workspace parents before mutation',async()=>{
   expect((await f.content.execute(f.create({operation:{kind:'update_page',page_id:f.rootA,title:'Edit',expected_last_edited_time:'old'}}))).code).toBe('CONTENT_CONFLICT');
   expect((await f.content.execute(f.create({operation:{kind:'create_page',parent_page_id:f.rootB,title:'Wrong',text:''}}))).code).toBe('NOT_FOUND_OR_NOT_SHARED');expect(f.apply).not.toHaveBeenCalled();
 });
+it('keeps active approvals visible even when newer non-destructive previews fill the saved history',async()=>{
+  const f=fixture();await f.enable();
+  const trash=f.create({operation:{kind:'trash_page',page_id:f.rootA,expected_last_edited_time:f.pages.get(f.rootA).last_edited_time}});
+  const plan=await f.content.prepare(trash);
+  expect(plan.data?.destructive).toBe(true);
+  for(let n=0;n<51;n++)expect((await f.content.prepare(f.create())).ok).toBe(true);
+  const pending=f.content.pending().data!;
+  expect(pending.plans.map(p=>p.id)).toEqual([plan.data!.id]);
+  expect(f.apply).not.toHaveBeenCalled();
+});
 it('requires exact one-use destructive approval and caches a completed deletion',async()=>{
   const f=fixture();await f.enable();const request=f.create({operation:{kind:'trash_page',page_id:f.rootA,expected_last_edited_time:f.pages.get(f.rootA).last_edited_time}});
   expect((await f.content.execute(request)).code).toBe('APPROVAL_REQUIRED');

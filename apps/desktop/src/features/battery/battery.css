@@ -1,4 +1,5 @@
 .battery-page { display: grid; gap: 18px; }
+.battery-mode .preference { border-top:0; padding:0; }
 .battery-summary { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; }
 .battery-summary > div { display: flex; flex-direction: column; gap: 7px; padding: 18px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
 .battery-summary span,.battery-summary time { color: var(--muted); font-size: 12px; }

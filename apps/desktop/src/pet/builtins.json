@@ -1,0 +1,8 @@
+[
+  { "id": "", "name": "内置小猫", "description": "星星发夹，铃铛项圈", "color": "#a58af9" },
+  { "id": "@fox", "name": "枫糖小狐", "description": "围着松绿围巾的森林向导", "color": "#f6a258" },
+  { "id": "@bunny", "name": "草莓雪兔", "description": "耳朵上藏着一颗小草莓", "color": "#f597b6" },
+  { "id": "@penguin", "name": "极光企鹅", "description": "戴上蓝色毛帽，准备出发", "color": "#6caaf2" },
+  { "id": "@frog", "name": "荷叶小蛙", "description": "顶着嫩芽，等一场小雨", "color": "#54c6a0" },
+  { "id": "@panda", "name": "竹笋团子", "description": "抱紧竹子的小熊猫团子", "color": "#b3bf72" }
+]

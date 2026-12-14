@@ -1,10 +1,17 @@
 import { useId } from 'react';
+import { CelFur, Friend } from './Friends.js';
 import './creature.css';
+import './poses.css';
 
 export type Mood = 'idle' | 'happy' | 'sleepy' | 'worried';
 
-/** The same little cat appears on the desktop and in the console. */
-export function Creature({ mood, still = false }: { mood: Mood; still?: boolean }) {
+/** The preview and the native pose exporter share this original artwork. */
+export function Creature({ mood, still = false, pet = '', pose = 'idle' }: { mood: Mood; still?: boolean; pet?: string; pose?: string }) {
+  if (pet.startsWith('@')) return <Friend pet={pet} mood={mood} still={still} pose={pose}/>;
+  return <Cat mood={mood} still={still} pose={pose}/>;
+}
+
+function Cat({ mood, still, pose }: { mood: Mood; still: boolean; pose: string }) {
   const id = useId();
   const eye = (cx: number) => mood === 'happy' || mood === 'sleepy'
     ? <path d={'M' + (cx - 6) + ' 82q6 ' + (mood === 'happy' ? -9 : 5) + ' 12 0'} fill="none" strokeWidth="3.3" />
@@ -13,13 +20,11 @@ export function Creature({ mood, still = false }: { mood: Mood; still?: boolean 
       <circle cx={cx + 1.5} cy="78.3" r="2.2" fill="white" />
       <circle cx={cx - 1.6} cy="84" r="1.35" fill="#b3a0fc" />
     </g>;
-  return <svg className={'creature mood-' + mood + (still ? ' still' : '')} viewBox="0 0 160 150" aria-hidden="true">
+  return <svg className={'creature pose-' + pose + ' mood-' + mood + (still ? ' still' : '')} viewBox="0 0 160 150" aria-hidden="true">
     <defs>
-      <linearGradient id={id + '-fur'} x2="0.32" y2="1">
-        <stop stopColor="#c1b5ff"/><stop offset=".5" stopColor="#8c74ed"/><stop offset="1" stopColor="#6151bb"/>
-      </linearGradient>
+      <CelFur id={id + '-fur'} light="#c1b5ff" mid="#9277ef" deep="#6c53c2"/>
       <linearGradient id={id + '-face'} x2="0" y2="1">
-        <stop stopColor="#fff"/><stop offset="1" stopColor="#fff2ed"/>
+        <stop stopColor="#fff"/><stop offset=".78" stopColor="#fff8f3"/><stop offset="1" stopColor="#ffebe4"/>
       </linearGradient>
     </defs>
     <ellipse cx="79" cy="141" rx="51" ry="5.5" fill="#31245d" opacity=".19"/>

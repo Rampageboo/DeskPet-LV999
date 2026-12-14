@@ -10,54 +10,56 @@ export async function runRoutingFlow({ getPage, getBrowser, state, seed, base, e
   const workspaceA = fixtureId(seed, 'alpha'), workspaceB = fixtureId(seed, 'beta');
   const rootA = fixtureId(seed, 'alpha-root'), secondA = fixtureId(seed, 'alpha-root-two'), rootB = fixtureId(seed, 'beta-root');
   function card() { return page.locator('.workspace').filter({ has: page.getByRole('heading', { name: 'Alpha alias', exact: true }) }); }
-  function dialog() { return page.getByRole('dialog', { name: /project mapping/ }); }
-  function mapping(key) { return page.getByRole('region', { name: `Mapping ${key}`, exact: true }); }
+  function dialog() { return page.getByRole('dialog', { name: /绑定项目|编辑项目路由/ }); }
+  function mapping(key) { return page.getByRole('region', { name: `项目 ${key}`, exact: true }); }
   async function inspectRoot(id) {
     const picker = dialog().locator('.page-browser');
-    await picker.getByRole('textbox', { name: 'Page link or ID', exact: true }).fill(id);
-    await picker.getByRole('button', { name: 'Inspect exact page', exact: true }).click();
-    const details = picker.getByRole('region', { name: 'Inspected page', exact: true });
+    await picker.getByRole('textbox', { name: '页面链接或 ID', exact: true }).fill(id);
+    await picker.getByRole('button', { name: '核对链接', exact: true }).click();
+    const details = picker.getByRole('region', { name: '已核对页面', exact: true });
     await details.getByText(id, { exact: true }).waitFor();
     return details;
   }
   async function useRoot(id) {
     const details = await inspectRoot(id);
-    await details.getByRole('button', { name: 'Use as project root', exact: true }).click();
-    await dialog().getByRole('region', { name: 'Selected route target' }).getByText(`Page: ${id}`, { exact: false }).waitFor();
+    await details.getByRole('button', { name: '设为项目根页面', exact: true }).click();
+    const target=dialog().getByRole('region',{name:'目标位置'});
+    await target.getByText('目标详情').click();
+    await target.getByText('页面 ID：'+id,{exact:false}).waitFor();
   }
   async function save() {
-    await dialog().getByRole('button', { name: 'Save mapping', exact: true }).click();
+    await dialog().getByRole('button', { name: '保存路由', exact: true }).click();
     await dialog().waitFor({ state: 'hidden', timeout: 30000 });
   }
   function rpc(method, input) { return page.evaluate(({ method, input }) => window.__TAURI_INTERNALS__.invoke('page_route_request', { method, input }), { method, input }); }
 
-  await card().getByRole('button', { name: 'Browse pages', exact: true }).click();
+  await card().getByRole('button', { name: '浏览共享页面', exact: true }).click();
   const pages = card().locator('.page-browser');
   await pages.locator('.page-results li').first().waitFor();
   assert.equal(await pages.locator('.page-results li').count(), 3);
-  await pages.getByRole('button', { name: 'Load more pages', exact: true }).click();
-  await pages.getByText('4 pages loaded.', { exact: true }).waitFor();
+  await pages.getByRole('button', { name: '加载更多页面', exact: true }).click();
+  await pages.getByText('已加载 4 个页面', { exact: true }).waitFor();
   assert.equal(await pages.locator('.page-results li').count(), 4, 'Pagination did not deduplicate repeated page IDs');
-  await pages.getByRole('textbox', { name: 'Page title', exact: true }).fill('no matching title');
-  await pages.getByRole('button', { name: 'Search pages', exact: true }).click();
-  await pages.getByText(/No matching pages found/).waitFor();
-  await pages.getByRole('textbox', { name: 'Page link or ID', exact: true }).fill(`https://www.notion.so/Root-${rootA.replaceAll('-', '')}`);
-  await pages.getByRole('button', { name: 'Inspect exact page', exact: true }).click();
-  await pages.getByRole('region', { name: 'Inspected page', exact: true }).getByText(rootA, { exact: true }).waitFor();
-  await pages.getByRole('textbox', { name: 'Page link or ID', exact: true }).fill(rootB);
-  await pages.getByRole('button', { name: 'Inspect exact page', exact: true }).click();
+  await pages.getByRole('textbox', { name: '页面标题', exact: true }).fill('no matching title');
+  await pages.getByRole('button', { name: '搜索页面', exact: true }).click();
+  await pages.getByText(/没有匹配的共享页面/).waitFor();
+  await pages.getByRole('textbox', { name: '页面链接或 ID', exact: true }).fill(`https://www.notion.so/Root-${rootA.replaceAll('-', '')}`);
+  await pages.getByRole('button', { name: '核对链接', exact: true }).click();
+  await pages.getByRole('region', { name: '已核对页面', exact: true }).getByText(rootA, { exact: true }).waitFor();
+  await pages.getByRole('textbox', { name: '页面链接或 ID', exact: true }).fill(rootB);
+  await pages.getByRole('button', { name: '核对链接', exact: true }).click();
   await pages.getByRole('alert').filter({ hasText: 'NOT_FOUND_OR_NOT_SHARED' }).waitFor();
-  await card().getByText('Connected', { exact: true }).waitFor();
+  await card().getByText('已验证', { exact: true }).waitFor();
   console.log('PASS: native accessible-page pagination/deduplication, empty search, exact Notion-link lookup and wrong-workspace 404 attribution');
 
-  await page.getByRole('navigation').getByRole('button', { name: 'Routing', exact: true }).click();
-  await page.getByRole('button', { name: 'Add mapping', exact: true }).click();
-  await dialog().getByRole('textbox', { name: 'Project key', exact: true }).fill('QA');
-  await dialog().getByRole('textbox', { name: 'Project name', exact: true }).fill('Shared project');
-  await dialog().getByRole('combobox', { name: 'Target workspace', exact: true }).selectOption(workspaceA);
+  await page.getByRole('navigation').getByRole('button', { name: '项目路由', exact: true }).click();
+  await page.getByRole('button', { name: '绑定项目', exact: true }).click();
+  await dialog().getByRole('textbox', { name: '项目标识', exact: true }).fill('QA');
+  await dialog().getByRole('textbox', { name: '项目名称', exact: true }).fill('Shared project');
+  await dialog().getByRole('combobox', { name: '目标工作区', exact: true }).selectOption(workspaceA);
   await dialog().locator('.page-results li').first().waitFor();
   const record = await inspectRoot(fixtureId(seed, 'alpha-record'));
-  assert.equal(await record.getByRole('button', { name: 'Use as project root', exact: true }).isDisabled(), true);
+  assert.equal(await record.getByRole('button', { name: '设为项目根页面', exact: true }).isDisabled(), true);
   const archived = await rpc('save_project', { project_key: 'BAD', name: 'Invalid root', workspace_id: workspaceA,
     root_page_id: fixtureId(seed, 'alpha-archived'), expected_revision: 0 });
   assert.equal(archived.code, 'INELIGIBLE_ROOT');
@@ -68,52 +70,56 @@ export async function runRoutingFlow({ getPage, getBrowser, state, seed, base, e
   await mapping('QA').waitFor();
   let routes = (await state()).projects;
   assert.equal(routes.find(route => route.project_key === 'QA').root_page.id, secondA, 'Same-title pages were guessed instead of bound by ID');
-  await mapping('QA').getByRole('button', { name: 'Check route', exact: true }).click();
-  await page.getByRole('region', { name: 'Resolved route', exact: true }).getByText(`Page: ${secondA}`, { exact: false }).waitFor();
+  await mapping('QA').getByRole('button', { name: '验证路由', exact: true }).click();
+  await page.getByRole('region', { name: '已核对的路由', exact: true }).getByText(`页面 ID：${secondA}`, { exact: false }).waitFor();
 
-  await page.getByRole('button', { name: 'Add mapping', exact: true }).click();
-  await dialog().getByRole('textbox', { name: 'Project key', exact: true }).fill('QB');
-  await dialog().getByRole('textbox', { name: 'Project name', exact: true }).fill('Shared project');
-  await dialog().getByRole('note').filter({ hasText: 'ambiguous' }).waitFor();
-  await dialog().getByRole('combobox', { name: 'Target workspace', exact: true }).selectOption(workspaceB);
+  await page.getByRole('button', { name: '绑定项目', exact: true }).click();
+  await dialog().getByRole('textbox', { name: '项目标识', exact: true }).fill('QB');
+  await dialog().getByRole('textbox', { name: '项目名称', exact: true }).fill('Shared project');
+  await dialog().getByRole('note').filter({ hasText: '重名' }).waitFor();
+  await dialog().getByRole('combobox', { name: '目标工作区', exact: true }).selectOption(workspaceB);
   await useRoot(rootB); await save(); await mapping('QB').waitFor();
-  await page.getByRole('textbox', { name: 'Exact project name', exact: true }).fill('Shared project');
-  await page.getByRole('button', { name: 'Resolve name', exact: true }).click();
-  await page.getByRole('status').filter({ hasText: 'AMBIGUOUS_TARGET' }).waitFor();
+  await page.getByText('按完整项目名称验证').click();
+  await page.getByRole('textbox', { name: '完整项目名称', exact: true }).fill('Shared project');
+  await page.getByRole('button', { name: '验证名称', exact: true }).click();
+  await page.getByRole('alert').filter({ hasText: 'AMBIGUOUS_TARGET' }).waitFor();
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: join(evidence, 'routing-ambiguous.png'), fullPage: true });
   console.log('PASS: inspected root selection, record/archive rejection, exact same-title page binding, saved route resolution and duplicate-name refusal');
 
-  await mapping('QA').getByRole('button', { name: 'Edit mapping', exact: true }).click();
+  await mapping('QA').getByRole('button', { name: '编辑路由', exact: true }).click();
+  await dialog().getByRole('button',{name:'更换根页面'}).click();
   await dialog().locator('.page-results li').first().waitFor();
-  assert.equal(await dialog().getByRole('textbox', { name: 'Project key', exact: true }).getAttribute('readonly'), '');
+  assert.equal(await dialog().getByRole('textbox', { name: '项目标识', exact: true }).getAttribute('readonly'), '');
+  await dialog().getByRole('button',{name:'保留当前页面'}).click();
   const old = (await state()).projects.find(route => route.project_key === 'QA');
   assert.equal((await rpc('save_project', { project_key: 'QA', name: 'External update', workspace_id: workspaceA,
     root_page_id: secondA, expected_revision: old.revision })).ok, true);
-  await dialog().getByRole('textbox', { name: 'Project name', exact: true }).fill('Stale editor');
-  await dialog().getByRole('button', { name: 'Save mapping', exact: true }).click();
+  await dialog().getByRole('textbox', { name: '项目名称', exact: true }).fill('Stale editor');
+  await dialog().getByRole('button', { name: '保存路由', exact: true }).click();
   await dialog().getByRole('alert').filter({ hasText: 'ROUTE_CONFLICT' }).waitFor();
   assert.equal((await state()).projects.find(route => route.project_key === 'QA').name, 'External update');
-  await dialog().getByRole('button', { name: 'Cancel', exact: true }).click();
-  await page.getByRole('button', { name: 'Refresh status', exact: false }).click();
-  await mapping('QA').getByText('QA · External update', { exact: true }).waitFor();
-  await mapping('QA').getByRole('button', { name: 'Edit mapping', exact: true }).click();
+  await dialog().getByRole('button', { name: '取消', exact: true }).click();
+  await page.getByRole('button', { name: '刷新', exact: true }).click();
+  await mapping('QA').getByText('External update', { exact: true }).waitFor();
+  await mapping('QA').getByRole('button', { name: '编辑路由', exact: true }).click();
+  await dialog().getByRole('button',{name:'更换根页面'}).click();
   await dialog().locator('.page-results li').first().waitFor();
-  await dialog().getByRole('textbox', { name: 'Page title', exact: true }).fill('slow');
-  await dialog().getByRole('button', { name: 'Search pages', exact: true }).click();
-  await dialog().getByRole('combobox', { name: 'Target workspace', exact: true }).selectOption(workspaceB);
-  assert.equal(await dialog().getByRole('button', { name: 'Save mapping', exact: true }).isDisabled(), true, 'Changing workspace retained a root from the old workspace');
+  await dialog().getByRole('textbox', { name: '页面标题', exact: true }).fill('slow');
+  await dialog().getByRole('button', { name: '搜索页面', exact: true }).click();
+  await dialog().getByRole('combobox', { name: '目标工作区', exact: true }).selectOption(workspaceB);
+  assert.equal(await dialog().getByRole('button', { name: '保存路由', exact: true }).isDisabled(), true, 'Changing workspace retained a root from the old workspace');
   await dialog().locator('.page-results li').first().waitFor();
   assert.equal((await dialog().locator('.page-results').innerText()).includes(rootA), false, 'Late results from the previous workspace were displayed');
-  assert.equal(await dialog().getByRole('textbox', { name: 'Page title', exact: true }).inputValue(), '');
+  assert.equal(await dialog().getByRole('textbox', { name: '页面标题', exact: true }).inputValue(), '');
   await useRoot(rootB);
-  await dialog().getByRole('textbox', { name: 'Project name', exact: true }).fill('Routed project');
+  await dialog().getByRole('textbox', { name: '项目名称', exact: true }).fill('Routed project');
   await save();
   const updated = (await state()).projects.find(route => route.project_key === 'QA');
   assert.equal(updated.workspace_id, workspaceB); assert.equal(updated.root_page.id, rootB); assert.equal(updated.revision, 3);
-  await page.getByRole('textbox', { name: 'Filter mappings', exact: true }).fill('Routed project');
+  await page.getByRole('searchbox', { name: '搜索项目路由', exact: true }).fill('Routed project');
   assert.equal(await page.locator('.project-route').count(), 1);
-  await page.getByRole('textbox', { name: 'Filter mappings', exact: true }).fill('');
+  await page.getByRole('searchbox', { name: '搜索项目路由', exact: true }).fill('');
 
   let client;
   try {
@@ -127,11 +133,12 @@ export async function runRoutingFlow({ getPage, getBrowser, state, seed, base, e
     assert.equal(JSON.parse(resolved.content[0].text).data.root_page.id, rootB);
   } finally { if (client) await client.close(); }
   await stop(); await start(); page = getPage();
-  await page.getByRole('navigation').getByRole('button', { name: 'Routing', exact: true }).click();
-  await mapping('QA').getByText('QA · Routed project', { exact: true }).waitFor();
+  await page.getByRole('navigation').getByRole('button', { name: '项目路由', exact: true }).click();
+  await mapping('QA').getByText('Routed project', { exact: true }).waitFor();
   assert.equal((await state()).projects.find(route => route.project_key === 'QA').revision, 3);
-  await mapping('QA').getByRole('button', { name: 'Edit mapping', exact: true }).click();
-  await dialog().getByRole('textbox', { name: 'Project key', exact: true }).focus();
+  await mapping('QA').getByRole('button', { name: '编辑路由', exact: true }).click();
+  await dialog().getByRole('button',{name:'更换根页面'}).click();
+  await dialog().getByRole('textbox', { name: '项目标识', exact: true }).focus();
   await page.keyboard.press('Shift+Tab');
   assert.equal(await dialog().evaluate(element => element.contains(document.activeElement)), true);
   await dialog().locator('.page-results li').first().waitFor();
@@ -144,6 +151,7 @@ export async function runRoutingFlow({ getPage, getBrowser, state, seed, base, e
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
   assert.equal(await dialog().evaluate(element => element.scrollWidth > element.clientWidth), false);
   await page.screenshot({ path: join(evidence, 'routing-narrow.png'), fullPage: true });
-  await dialog().getByRole('button', { name: 'Cancel', exact: true }).click();
+  await dialog().getByRole('button', { name: '取消', exact: true }).click();
+  await cdp.send('Emulation.clearDeviceMetricsOverride');
   console.log('PASS: stale-editor conflict, workspace-switch selection reset, explicit reassignment, local filtering, MCP route reads, restart persistence and dark/narrow modal');
 }

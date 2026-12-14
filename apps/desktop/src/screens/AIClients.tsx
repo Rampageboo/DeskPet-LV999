@@ -1,80 +1,184 @@
-import { useEffect, useRef, useState } from 'react';
-import type { ClientKind, ClientView, GeneratedConfig, Snapshot } from '../../../../packages/contracts/src/index.js';
-import { detectClients, generateClientConfig, testClient,previewClientConfig,applyClientConfig,type ClientConfigPreview } from '../ipc/backend.js';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ClientKind, ClientPermissions, ClientView, GeneratedConfig, Snapshot } from '../../../../packages/contracts/src/index.js';
+import type { Navigate } from '../console/pages.js';
+import { detectClients, generateClientConfig, testClient, previewClientConfig, applyClientConfig, type ClientConfigPreview } from '../ipc/backend.js';
+import { roleName, dateTime, problem } from '../features/notion/labels.js';
+import { currentBoards, effective, emptyPermissions, scopeKey, toggleGrant, validPermissions } from '../features/notion/clientPermissions.js';
 
-export function AIClients({ data }: { data: Snapshot }) {
-  const actionLock=useRef(false),currentPermissions=useRef('');
-  const [clients, setClients] = useState<ClientView[]>(data.clients);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
-  const [config, setConfig] = useState<GeneratedConfig | null>(null);
-  const [copyMessage, setCopyMessage] = useState('');
-  const [writes,setWrites]=useState<Record<ClientKind,string[]>>({claude:[],codex:[]});
-  const [reads,setReads]=useState<Record<ClientKind,string[]>>({claude:data.workspaces.filter(w=>w.environment==='test').map(w=>w.id),codex:data.workspaces.filter(w=>w.environment==='test').map(w=>w.id)});
-  const [preview,setPreview]=useState<ClientConfigPreview|null>(null);
-  const [boardProjects,setBoardProjects]=useState<Record<ClientKind,string[]>>({claude:[],codex:[]}),[boardsOnly,setBoardsOnly]=useState({claude:false,codex:false});
-  const permissionSignature=data.workspaces.map(w=>`${w.id}/${w.write_enabled}`).join('|')+';'+data.projects.map(p=>`${p.project_key}/${p.revision}`).join('|');
-  currentPermissions.current=permissionSignature;
-  useEffect(()=>{setConfig(null);setPreview(null);setCopyMessage('');setReads(old=>Object.fromEntries(Object.entries(old).map(([client,ids])=>[client,ids.filter(id=>data.workspaces.some(w=>w.id===id))])) as Record<ClientKind,string[]>);setWrites(old=>Object.fromEntries(Object.entries(old).map(([client,ids])=>[client,ids.filter(id=>data.workspaces.some(w=>w.id===id&&w.write_enabled&&w.access_role!=='source'))])) as Record<ClientKind,string[]>);setBoardProjects(old=>Object.fromEntries(Object.entries(old).map(([client,keys])=>[client,keys.filter(key=>data.projects.some(p=>p.project_key===key))])) as Record<ClientKind,string[]>);},[permissionSignature]);
-  async function detect() {
-    if(actionLock.current)return;actionLock.current=true;setBusy('detect'); setFailure(null);
-    try { const response = await detectClients(); if (response.ok) setClients(response.data!); else setFailure(response.errors.join(' ')); }
-    catch { setFailure('Backend unavailable. Client configuration could not be detected.'); } finally { actionLock.current=false;setBusy(null); }
+const configNames: Record<ClientView['config_state'],string> = {
+  Unknown:'尚未检测', Missing:'没有 LV999 配置', Matching:'本机配置匹配', Different:'配置与当前版本不同', Invalid:'配置无法解析',
+};
+const clientNames:Record<ClientView['status'],string>={
+  'Not tested':'尚未检测', 'Not installed':'未找到命令行程序', 'Not configured':'尚未配置', Configured:'已配置', Degraded:'需检查',
+};
+
+export function AIClients({data,navigate}:{data:Snapshot;navigate:Navigate}) {
+  const [clients,setClients]=useState(data.clients);
+  const [clientId,setClientId]=useState<ClientKind>('claude');
+  const [drafts,setDrafts]=useState<Partial<Record<ClientKind,ClientPermissions>>>({});
+  const [busy,setBusy]=useState('');
+  const [failure,setFailure]=useState('');
+  const [notice,setNotice]=useState('');
+  const [generated,setGenerated]=useState<{value:GeneratedConfig;key:string}>();
+  const [plan,setPlan]=useState<ClientConfigPreview>();
+  const [applied,setApplied]=useState(false);
+  const running=useRef(false), latest=useRef('');
+  const client=clients.find(c=>c.id===clientId);
+  const activeBoards=useMemo(()=>currentBoards(data,data.boards),[data]);
+  const keys=useMemo(()=>new Set(activeBoards.map(b=>b.project_key)),[activeBoards]);
+  const original=client?.configured_permissions??emptyPermissions();
+  const draft=validPermissions(drafts[clientId]??original,data,keys);
+  const scopes=effective(draft);
+  const dirty=clients.some(c=>drafts[c.id] && scopeKey(drafts[c.id]!)!==scopeKey(c.configured_permissions??emptyPermissions()));
+  const signature=JSON.stringify([clientId,scopeKey(scopes),data.workspaces.map(w=>[w.id,w.access_role,w.write_enabled]),
+    data.projects.map(p=>[p.project_key,p.revision]),activeBoards.map(b=>[b.project_key,b.page_id,b.enabled])]);
+  latest.current=signature;
+  const config=generated?.key===signature?generated.value:undefined;
+  const invalid=!!(scopes.boards_only && !scopes.board_project_keys.length);
+  const unlocked=!busy && !invalid && data.capabilities.client_config;
+  const handshake=client?.handshake;
+  const stale=handshake && (!handshake.permissions || scopeKey(handshake.permissions)!==scopeKey(scopes));
+  useEffect(()=>{
+    setDrafts(old=>{
+      const next={...old};
+      for(const id of ['claude','codex'] as const) if(old[id])next[id]=validPermissions(old[id]!,data,keys);
+      return next;
+    });
+  },[data,keys]);
+  useEffect(()=>{setGenerated(undefined);setPlan(undefined);setApplied(false);},[signature]);
+  function clear() {setGenerated(undefined);setPlan(undefined);setNotice('');setFailure('');setApplied(false);}
+  function edit(patch:Partial<ClientPermissions>){
+    clear();
+    setDrafts(old=>({...old,[clientId]:validPermissions({...draft,...patch},data,keys)}));
   }
-  useEffect(() => { void detect(); }, []);
-  async function generate(client: ClientKind) {
-    if(actionLock.current)return;actionLock.current=true;setBusy(client); setFailure(null); setCopyMessage('');setConfig(null);setPreview(null);const signature=currentPermissions.current;
-    try { const response = await generateClientConfig(client, writes[client],reads[client],boardProjects[client],boardsOnly[client]); if(signature!==currentPermissions.current){setFailure('工作区或项目权限已变化，请重新生成配置。');return;}if (response.ok) setConfig(response.data!); else setFailure(response.errors.join(' ')); }
-    catch { setFailure('Configuration generation failed. No client file was changed.'); } finally { actionLock.current=false;setBusy(null); }
+  async function run(label:string,fn:()=>Promise<void>){
+    if(running.current)return;
+    running.current=true;setBusy(label);setFailure('');setNotice('');
+    try {await fn();}
+    catch {setFailure('未收到操作结果。请先重新检测客户端和配置文件。');}
+    finally {running.current=false;setBusy('');}
   }
-  async function test(client: ClientKind, kind: 'native' | 'sdk') {
-    if(actionLock.current)return;actionLock.current=true;setBusy(client); setFailure(null);
-    try {
-      const response = await testClient(client, kind, writes[client],reads[client],boardProjects[client],boardsOnly[client]);
-      if (response.data) setClients(previous => previous.map(item => item.id === client ? response.data! : item));
-      if (!response.ok) setFailure(response.errors.join(' '));
-    } catch { setFailure('Handshake response unavailable. No connection success is assumed.'); } finally { actionLock.current=false;setBusy(null); }
+  async function detect(){
+    const r=await detectClients();
+    if(r.ok && r.data)setClients(r.data);else setFailure(problem(r));
   }
+  useEffect(()=>{if(data.clients.some(c=>!c.detected_at))void run('正在检测本机客户端…',detect);},[]);
+  function current(){
+    if(latest.current===signature)return true;
+    setFailure('项目或权限已变化，请重新生成并核对配置。');return false;
+  }
+  function generate(){
+    clear();
+    void run('正在生成配置…',async()=>{
+      const r=await generateClientConfig(clientId,scopes.write_workspace_ids,scopes.read_workspace_ids,scopes.board_project_keys,scopes.boards_only);
+      if(!current())return;
+      if(r.ok && r.data)setGenerated({key:signature,value:r.data});else setFailure(problem(r));
+    });
+  }
+  function test(kind:'native'|'sdk'){
+    void run(kind==='native'?'正在隔离配置中测试客户端…':'正在测试 MCP 通道…',async()=>{
+      const r=await testClient(clientId,kind,scopes.write_workspace_ids,scopes.read_workspace_ids,scopes.board_project_keys,scopes.boards_only);
+      if(r.data)setClients(old=>old.map(c=>c.id===clientId?r.data!:c));
+      if(!r.ok)setFailure(problem(r));
+    });
+  }
+  function preview(){
+    if(!config)return;
+    setPlan(undefined);
+    void run('正在预览合并…',async()=>{
+      const r=await previewClientConfig(config);
+      if(!current())return;
+      if(r.ok && r.data)setPlan(r.data);else setFailure('无法安全合并。请检查客户端文件格式，现有文件未改动。');
+    });
+  }
+  function apply(){
+    if(!plan || !config || !current())return;
+    const reviewed=plan.plan_id;
+    setPlan(undefined);
+    void run('正在应用已核对的配置…',async()=>{
+      const r=await applyClientConfig(reviewed);
+      if(!r.ok || !r.data){setFailure('配置未确认写入。请关闭客户端并重新预览，保留已有备份。');return;}
+      setApplied(true);
+      setNotice('已应用 LV999 配置，请重新加载客户端。'+(r.data.backup_path?'备份位置：'+r.data.backup_path:''));
+      setDrafts(old=>{const next={...old};delete next[clientId];return next;});
+      await detect();
+    });
+  }
+  if(!client)return <p role="status">暂时没有可配置的客户端。</p>;
+  const removed=scopeKey(original)!==scopeKey(validPermissions(original,data,keys));
   return <>
-    {(config || preview || (busy && busy !== 'detect')) && <span hidden data-preserve="true" />}
-    <p className="notice">先检测客户端，再选择最小权限并生成配置。仅需共享留言时可选择留言板专用配置。预览后才会应用到本机；应用前关闭客户端，完成后重新加载。</p>
-    {!data.workspaces.length?<p className="hint">尚无 Notion 工作区。先在 Workspaces 连接工作区，再分配 AI 读取与写入权限。</p>:null}
-    <div className="section-toolbar">
-      <button disabled={busy !== null} onClick={() => void detect()}>Detect clients</button></div>
-    {failure ? <p role="alert" className="form-error">{failure}</p> : null}
-    {busy ? <p role="status">Checking local client integration…</p> : null}
-    {clients.map(client => <section className="client-config" key={client.id} aria-label={`${client.name} integration`}>
-      <div className="list-row"><h2>{client.name}</h2><strong>{client.status}</strong></div>
-      <dl><dt>Installed version</dt><dd>{client.version ?? 'Not detected'}</dd><dt>CLI path</dt><dd className="mono">{client.executable ?? 'Not found on PATH'}</dd>
-        <dt>User configuration</dt><dd className="mono">{client.config_path}</dd><dt>LV999 entry</dt><dd>{client.config_state}</dd></dl>
-      {client.status==='Degraded'?<p className="notice">{client.detail}</p>:null}
-      <fieldset className="permission-group" disabled={busy!==null}><legend>Notion project message boards</legend><p className="field-hint">{boardProjects[client.id].length} 个项目留言板 · {boardsOnly[client.id]?'仅启用留言板的三个工具':'同时使用下方通用内容权限'}。请先在 Project Routing 配置对应留言板。</p>
-        <label className="test-confirm"><input type="checkbox" checked={boardsOnly[client.id]} onChange={e=>{setBoardsOnly(old=>({...old,[client.id]:e.target.checked}));setConfig(null);setPreview(null);setCopyMessage('');}}/>Message-board-only profile (three tools; no automatic turns)</label>
-        {data.projects.map(project=><label className="test-confirm" key={project.project_key}><input type="checkbox" checked={boardProjects[client.id].includes(project.project_key)} onChange={e=>{setBoardProjects(old=>({...old,[client.id]:e.target.checked?[...old[client.id],project.project_key]:old[client.id].filter(key=>key!==project.project_key)}));setConfig(null);setPreview(null);setCopyMessage('');}}/>{project.project_key} · {project.name}</label>)}
+    {(busy || plan || config) && <span hidden data-preserve="true"/>}
+    {dirty && <span hidden data-notion-dirty="true"/>}
+    <div className="n-row n-toolbar">
+      <div role="group" className="n-chips" aria-label="选择客户端">{clients.map(c=>
+        <button key={c.id} aria-pressed={clientId===c.id} disabled={!!busy} onClick={()=>{if(c.id!==clientId){clear();setClientId(c.id);}}}>{c.name}</button>)}</div>
+      <button disabled={!!busy} onClick={()=>{clear();void run('正在检测本机客户端…',detect);}}>重新检测</button>
+    </div>
+    {busy && <p role="status" className="notice">{busy}</p>}
+    {failure && <p role="alert" className="form-error">{failure}</p>}
+    {notice && <p role="status" className="notice">{notice}</p>}
+    <section className="n-card n-client" aria-label={client.name+' 连接'}>
+      <div className="n-row"><div className="n-line"><h2>{client.name}</h2>
+        {client.version && <span className="n-sub">v{client.version}</span>}</div>
+        <span className={'n-pill '+(client.status==='Configured'?'ok':'')}>{clientNames[client.status]}</span></div>
+      <div className="n-metrics"><span>配置文件 <b>{configNames[client.config_state]}</b></span>
+        <span>最近检测 <b>{client.detected_at?dateTime(client.detected_at):'无'}</b></span></div>
+      <div className="workspace-actions">
+        <button disabled={!unlocked} onClick={()=>test('sdk')}>测试 MCP 通道</button>
+        <button disabled={!unlocked||!client.executable} onClick={()=>test('native')}>测试本机客户端</button>
+      </div>
+      <p className="n-sub">使用下方所选权限进行测试。通道测试不会启动模型对话，本机测试使用隔离配置。</p>
+      {handshake && <p role="status" className={stale?'n-sub':'notice'}>
+        {handshake.kind==='native'?'本机客户端':'MCP 通道'} · {stale?'权限已变化，需重新测试':handshake.ok?'握手通过':'未确认连接'}
+        {' · '}{handshake.tool_count} 个工具 · {dateTime(handshake.checked_at)}</p>}
+      <details className="n-details"><summary>程序和配置路径</summary>
+        <dl><dt>命令行程序</dt><dd className="mono">{client.executable??'未找到'}</dd>
+          <dt>用户配置</dt><dd className="mono">{client.config_path}</dd></dl>
+      </details>
+    </section>
+    <section className="n-card" aria-label="访问权限">
+      <div className="n-row"><h2>访问权限</h2><span className="n-sub">{scopes.read_workspace_ids.length} 个可读 · {scopes.write_workspace_ids.length} 个可写 · {scopes.board_project_keys.length} 个留言板</span></div>
+      {removed && <p className="notice">现有配置包含当前不可用的授权，已从草稿中排除。应用前请核对。</p>}
+      {!data.workspaces.length && <div className="inline-cta">连接工作区后可以分配权限。<button onClick={()=>navigate('Workspaces')}>前往工作区</button></div>}
+      <fieldset className="n-fields" disabled={!!busy}>
+        <label className="test-confirm"><input type="checkbox" checked={draft.boards_only} onChange={e=>edit({boards_only:e.target.checked})}/>
+          仅使用项目留言板（3 个工具，关闭通用内容权限）</label>
+        {!draft.boards_only && data.workspaces.map(w=>{
+          const read=draft.read_workspace_ids.includes(w.id);
+          const allowed=!!w.write_enabled && w.access_role!=='source';
+          return <div className="n-row n-item" key={w.id}>
+            <div><strong>{w.label}</strong><p className="n-sub">{roleName(w)} · {w.id.slice(0,8)}{!allowed && w.access_role!=='source'?' · 需先在「内容」开启写入':''}</p></div>
+            <div className="n-line">
+              <label className="n-inline"><input type="checkbox" aria-label={w.label+' 读取'} checked={read}
+                onChange={()=>edit({read_workspace_ids:toggleGrant(draft.read_workspace_ids,w.id)})}/>读取</label>
+              <label className="n-inline"><input type="checkbox" aria-label={w.label+' 写入'} disabled={!allowed||!read}
+                checked={draft.write_workspace_ids.includes(w.id)} onChange={()=>edit({write_workspace_ids:toggleGrant(draft.write_workspace_ids,w.id)})}/>写入</label>
+            </div>
+          </div>;
+        })}
+        <details className="n-details" key={String(draft.boards_only)} open={draft.boards_only || undefined}>
+          <summary>项目留言板 · {activeBoards.length} 个可选</summary>
+          {!activeBoards.length && <p className="n-sub">请先在项目路由中配置留言板。路由不匹配的留言板不会列出。</p>}
+          {activeBoards.map(b=><label className="test-confirm" key={b.project_key}>
+            <input type="checkbox" checked={draft.board_project_keys.includes(b.project_key)}
+              onChange={()=>edit({board_project_keys:toggleGrant(draft.board_project_keys,b.project_key)})}/>
+            {b.project_key} · {data.projects.find(p=>p.project_key===b.project_key)?.name} · {b.enabled?'允许追加':'仅可读取'}</label>)}
+        </details>
+        <div className="workspace-actions n-item"><button className="primary" disabled={!unlocked} onClick={generate}>生成配置</button>
+          {drafts[clientId] && <button onClick={()=>{clear();setDrafts(old=>({...old,[clientId]:undefined}));}}>还原草稿</button>}
+        </div>
+        {invalid && <p className="n-sub">请选择当前可用的留言板。</p>}
       </fieldset>
-      <fieldset className="permission-group" disabled={busy!==null||boardsOnly[client.id]}><legend>Notion read access in the generated configuration</legend>
-        {data.workspaces.map(workspace=><label className="test-confirm" key={workspace.id}><input type="checkbox" checked={reads[client.id].includes(workspace.id)} onChange={event=>{setReads(previous=>({...previous,[client.id]:event.target.checked?[...previous[client.id],workspace.id]:previous[client.id].filter(id=>id!==workspace.id)}));if(!event.target.checked)setWrites(previous=>({...previous,[client.id]:previous[client.id].filter(id=>id!==workspace.id)}));setConfig(null);setPreview(null);setCopyMessage('');}}/>{workspace.label} · {workspace.access_role==='source'?'Read-only source':workspace.environment==='production'?'Production target':'Test'}</label>)}
-      </fieldset>
-      <fieldset className="permission-group" disabled={busy!==null||boardsOnly[client.id]}><legend>Notion write access in the generated configuration (opt-in)</legend>
-        {data.workspaces.map(workspace=><label className="test-confirm" key={workspace.id}><input type="checkbox" disabled={workspace.access_role==='source'||!workspace.write_enabled||!reads[client.id].includes(workspace.id)} checked={writes[client.id].includes(workspace.id)} onChange={event=>{setWrites(previous=>({...previous,[client.id]:event.target.checked?[...previous[client.id],workspace.id]:previous[client.id].filter(id=>id!==workspace.id)}));setConfig(null);setPreview(null);setCopyMessage('');}}/>{workspace.label}{!workspace.write_enabled?' · enable Workspace writes on Content first':!reads[client.id].includes(workspace.id)?' · select read access first':''}</label>)}
-      </fieldset>
-      <div className="workspace-actions"><button disabled={busy !== null} onClick={() => void generate(client.id)}>Generate configuration</button>
-        <button disabled={busy !== null} onClick={() => void test(client.id, 'sdk')}>Test LV999 transport</button>
-        <button disabled={busy !== null || !client.executable} onClick={() => void test(client.id, 'native')}>Test native client</button></div>
-      <p className="field-hint">{boardsOnly[client.id]?'当前仅启用留言板工具，通用内容权限不生效。':`当前配置：${reads[client.id].length} 个可读工作区 · ${writes[client.id].length} 个可写工作区。`}变更权限后请重新测试与生成配置。</p>
-      {client.handshake ? <div className="notice" role="status"><strong>{client.handshake.ok ? 'Handshake passed' : 'Handshake not confirmed'} · {client.handshake.kind === 'native' ? 'Installed client / isolated profile' : 'LV999 SDK transport'}</strong>
-        <small>{new Date(client.handshake.checked_at).toLocaleString()} · {client.handshake.tool_count} tools · 最近一次测试结果</small></div> : null}
-    </section>)}
-    {config ? <section className="generated-config" aria-label="Generated client configuration"><h2>{config.client === 'claude' ? 'Claude Code' : 'Codex'} configuration · {config.format}</h2>
-      <p>Apply only the LV999 entry to <span className="mono">{config.config_path}</span>, or copy it for a manual merge. Close the native client before applying; restart/reload it afterwards. Existing files are backed up and unrelated settings are preserved.</p>
-      <textarea aria-label="Generated configuration" readOnly value={config.text} spellCheck={false} rows={10} />
-      <button onClick={() => {
-        if (!navigator.clipboard) { setCopyMessage('Copy unavailable. Select the text above.'); return; }
-        void navigator.clipboard.writeText(config.text).then(() => setCopyMessage('Configuration copied.'), () => setCopyMessage('Copy unavailable. Select the text above.'));
-      }}>Copy configuration</button>
-      <button disabled={busy!==null} onClick={async()=>{if(actionLock.current)return;actionLock.current=true;setBusy(config.client);setFailure(null);setPreview(null);const signature=currentPermissions.current;try{const response=await previewClientConfig(config);if(signature!==currentPermissions.current){setFailure('权限已变化，请重新生成并预览。');return;}if(response.ok)setPreview(response.data!);else setFailure(response.errors.join(' '));}catch{setFailure('Configuration preview unavailable. No file was changed.');}finally{actionLock.current=false;setBusy(null);}}}>Preview application</button>
-      {preview?<div className="notice"><p>{preview.replaces_existing_entry?'Replace the existing LV999 entry':'Add the LV999 entry'} · {preview.config_path}. {preview.backup_required?'A backup will be created.':'No existing file.'}</p><button disabled={busy!==null} onClick={async()=>{if(actionLock.current)return;actionLock.current=true;const planId=preview.plan_id;setPreview(null);setBusy(config.client);setFailure(null);try{const response=await applyClientConfig(planId);if(response.ok){setCopyMessage(`Configuration applied. Reload the native client.${response.data!.backup_path?' Backup: '+response.data!.backup_path:''}`);setPreview(null);actionLock.current=false;await detect();}else setFailure(response.errors.join(' '));}catch{setFailure('Application result unknown. Detect configuration before retrying.');}finally{actionLock.current=false;setBusy(null);}}}>Apply reviewed LV999 entry</button></div>:null}
-      {copyMessage ? <p role="status">{copyMessage}</p> : null}
-    </section> : null}
+    </section>
+    {config && !applied && <section className="n-card n-generated" aria-label="生成的客户端配置" ref={el=>{if(el&&!el.dataset.shown){el.dataset.shown='1';el.scrollIntoView({block:'nearest'});}}}>
+      <h2>{client.name} · {config.format}</h2><p className="n-sub">生成和预览不会改动客户端文件。确认应用前请关闭对应客户端。</p>
+      <textarea className="n-snippet" aria-label="生成的配置" readOnly value={config.text} spellCheck={false} rows={8}/>
+      <div className="workspace-actions">
+        <button disabled={!!busy} onClick={async()=>{try{await navigator.clipboard.writeText(config.text);setNotice('配置已复制。');}catch{setFailure('复制失败，请手动复制配置。');}}}>复制配置</button>
+        <button className="primary" disabled={!!busy} onClick={preview}>预览合并</button>
+      </div>
+      {plan && <div className="n-review"><p>{plan.replaces_existing_entry?'替换原有 LV999 条目':'新增 LV999 条目'} · {plan.backup_required?'将先备份原文件':'将创建配置文件'}</p>
+        <p className="mono">{plan.config_path}</p><button disabled={!!busy} onClick={apply}>确认应用到 {client.name}</button></div>}
+    </section>}
   </>;
 }

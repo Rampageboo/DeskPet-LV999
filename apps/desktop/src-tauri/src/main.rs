@@ -33,8 +33,8 @@ fn main() {
             app.manage(desktop::DesktopState::new(automatic));
             app.manage(console::Console::default());
             notion::setup(app.handle()).map_err(std::io::Error::other)?;
-            look::setup(app.handle());
             pet::setup(app.handle());
+            look::setup(app.handle());
             native::setup(app.handle());
             taskbar::setup(app.handle())?;
             // Register the native surfaces before either worker can publish its first reading.
@@ -46,7 +46,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            notion::backend_snapshot, notion::verify_workspace, notion::connect_workspace, notion::reauthorize_workspace,
+            notion::notion_active, notion::backend_snapshot, notion::verify_workspace, notion::connect_workspace, notion::reauthorize_workspace,
             notion::page_route_request, notion::client_request, notion::oauth_request, notion::open_notion_authorization,
             notion::content_request,
             desktop::desktop_settings, desktop::set_autostart, desktop::set_update_checks, desktop::check_app_update,
@@ -55,12 +55,19 @@ fn main() {
             battery::battery_snapshot, battery::battery_refresh,
             shelf::shelf_status, shelf::shelf_request,
             pet::show_console, pet::quit_app, pet::pet_expand, pet::pet_open, look::pet_look,
-            pet::pet_status, pet::pet_control, pet::pet_packs,
+            pet::pet_status, pet::pet_control, pet::pet_packs, native::pet_drag,
+            look::pet_preview, look::pet_preview_close,
             taskbar::taskbar_fit, taskbar::taskbar_theme,
         ])
         .on_window_event(|window, event| match event {
-            tauri::WindowEvent::Destroyed if window.label() == "main" => console::closed(window.app_handle()),
-            tauri::WindowEvent::Moved(_) if matches!(window.label(), pet::PET | native::PET) => pet::moved(window),
+            tauri::WindowEvent::Destroyed if window.label() == "main" => {
+                pet::end_preview(window.app_handle());
+                notion::console_closed(window.app_handle());
+                look::clear_previews(window.app_handle());
+                console::closed(window.app_handle());
+            }
+            tauri::WindowEvent::Moved(_) | tauri::WindowEvent::ScaleFactorChanged { .. }
+                if matches!(window.label(), pet::PET | native::PET) => pet::moved(window),
             _ => {}
         })
         .build(context)

@@ -1,7 +1,8 @@
 import { z } from 'zod';
+import type { MessageBoard } from './boards.js';
 
 export const APP_ID = 'com.rampageboo.lv999';
-export const APP_VERSION = '0.4.2';
+export const APP_VERSION = '0.9.0';
 export const NOTION_VERSION = '2026-03-11';
 export const WorkspaceEnvironment=z.enum(['test','production']);
 export type WorkspaceEnvironmentId=z.infer<typeof WorkspaceEnvironment>;
@@ -62,11 +63,13 @@ export const ClientConfigInput = z.object({ client: ClientId,
   board_project_keys:z.array(ProjectKey).max(100).default([]),boards_only:z.boolean().default(false),
   write_workspace_ids:z.array(z.uuid().transform(id=>id.toLowerCase())).max(100).default([]) }).strict();
 export const ClientTestInput = ClientConfigInput.extend({ kind: z.enum(['sdk', 'native']).default('native') });
+export type ClientPermissions = Omit<z.infer<typeof ClientConfigInput>, 'client'>;
 export type ClientView = {
   id: ClientKind; name: string; status: 'Not tested' | 'Not installed' | 'Not configured' | 'Configured' | 'Degraded';
   version: string | null; executable: string | null; config_path: string; config_state: 'Unknown' | 'Missing' | 'Matching' | 'Different' | 'Invalid';
   detail: string; detected_at: string | null;
-  handshake: { kind: 'sdk' | 'native'; ok: boolean; checked_at: string; tool_count: number; detail: string } | null;
+  configured_permissions?: ClientPermissions | null;
+  handshake: { kind: 'sdk' | 'native'; ok: boolean; checked_at: string; tool_count: number; detail: string; permissions?: ClientPermissions } | null;
 };
 export type GeneratedConfig = { client: ClientKind; format: 'JSON' | 'TOML'; config_path: string; server_name: string; text: string; write_workspace_ids:string[];read_workspace_ids:string[];board_project_keys:string[];boards_only:boolean };
 export const Actor = z.enum(['human', 'claude', 'codex']);
@@ -105,7 +108,7 @@ export type Snapshot = {
   app_version: string; app_id: string; captured_at: string;
   backend: { status: 'Running'; pid: number; node: string; executable: string; transport: 'Private stdio'; started_at: string };
   diagnostics: Diagnostic[]; workspaces: WorkspaceView[]; activity: Activity[];
-  projects: ProjectRoute[]; clients: ClientView[]; jobs: MigrationSnapshotView[];
+  projects: ProjectRoute[]; clients: ClientView[]; jobs: MigrationSnapshotView[]; boards: MessageBoard[];
   settings: { read_only: boolean; remote_enabled: false; autostart: false; api_version: string; data_dir: string; updater_configured: boolean };
   capabilities: { connect_in_gui: boolean; browse_pages: boolean; routing: boolean; client_config: boolean; migration: false; content_write: boolean };
 };

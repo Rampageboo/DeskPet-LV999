@@ -2,14 +2,19 @@
 // Format and state table: docs/plans/2026-12-08-pet-character-pack.md.
 import lines from './lines.json';
 
-export type PetState = 'idle' | 'fidget' | 'sleep' | 'happy' | 'worried' | 'poke' | 'drag' | 'land';
+export type PetState = 'idle' | 'fidget' | 'sleep' | 'happy' | 'worried' | 'poke' | 'drag' | 'land' | 'hover' | 'petting';
 
 export interface Animation { fps: number; frames: string[]; loop?: boolean }
 /** A character pack as the host serves it (`pet_look`); null means the built-in placeholder. */
-export interface Look { id: string; name: string; width: number; height: number; animations: Record<string, Animation>; lines?: Partial<Record<LineEvent, string[]>> }
+export interface Look {
+  id: string; name: string; width: number; height: number;
+  animations: Record<string, Animation>;
+  transitions?: Record<string, Animation>;
+  lines?: Partial<Record<LineEvent, string[]>>;
+}
 
 /** Moments the pet may say something about. A pack's `lines` replaces these words per event. */
-export type LineEvent = 'greet' | 'chat' | 'night' | 'happy' | 'drag' | 'land' | 'wake' | 'sleep';
+export type LineEvent = 'greet' | 'chat' | 'night' | 'happy' | 'petting' | 'drag' | 'land' | 'wake' | 'sleep';
 export const DEFAULT_LINES: Record<LineEvent, string[]> = lines;
 
 /** Something to say for `event`: the pack's words if it has any, else the built-in ones; avoids repeating `last`. */

@@ -1,0 +1,29 @@
+.pet-zoom { min-width:0; padding:14px 0 16px; border-top:1px solid var(--border); }
+.zoom-settings .pet-zoom { padding-bottom:0; flex:1; }
+.zoom-layout { display:flex; align-items:stretch; gap:clamp(24px,4vw,72px); }
+.zoom-loading { color:var(--muted); font-size:13px; min-height:139px; }
+.zoom-sample { position:relative; isolation:isolate; display:grid; grid-template-rows:1fr auto; justify-items:center;
+  width:clamp(180px,21vw,300px); overflow:hidden; margin:0; border-radius:14px; padding:12px;
+  background:linear-gradient(145deg,var(--accent-soft),var(--surface-2)); }
+.zoom-sample::before { content:""; position:absolute; inset:0; z-index:-1; opacity:.16;
+  background:radial-gradient(circle,var(--accent) 1px, transparent 1.4px) 50% 50% / 17px 17px; }
+.zoom-sample>div { position:relative; width:100%; min-height:100px; }
+.zoom-sample img,.zoom-sample svg { position:absolute; width:100%; height:100%; inset:0; object-fit:contain; }
+.zoom-sample figcaption { max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; padding:3px 12px;
+  margin-top:6px; font-size:12px; font-weight:600; color:var(--accent-text); background:var(--surface); border-radius:14px; }
+@media(max-width:960px){.zoom-sample { display:none; }}
+.zoom-caption,.zoom-slider,.zoom-presets { display:flex; align-items:center; gap:8px; }
+.zoom-caption { justify-content:space-between; font-weight:550; }
+.zoom-caption output { font-size:17px; font-weight:650; color:var(--accent-text); font-variant-numeric:tabular-nums; }
+.zoom-slider { margin:14px 0; gap:12px; }
+.zoom-slider button { width:32px; height:32px; min-height:0; flex:none; display:grid; place-items:center; padding:0;
+  border-radius:50%; font:500 19px/1 "Segoe UI",sans-serif; color:var(--accent-text); background:var(--accent-soft); border-color:transparent; }
+.zoom-slider input { min-width:0; width:100%; flex:1; height:26px; margin:0; accent-color:var(--accent); cursor:pointer; }
+.zoom-slider input:disabled { cursor:default; }
+.zoom-presets { gap:6px; }
+.zoom-presets button { flex:1; padding:6px 3px; min-height:30px; min-width:0; font-size:13px; font-variant-numeric:tabular-nums; }
+.zoom-presets button[aria-pressed=true] { color:var(--accent-text); background:var(--accent-soft); border-color:var(--accent); font-weight:600; }
+.pet-zoom small { display:block; color:var(--muted); font-size:12px; margin-top:10px; line-height:1.55; }
+.lighting-options { border-top:1px solid var(--border); padding-top:14px; margin-top:16px; }
+.lighting-options>span { display:block; margin-bottom:10px; font-weight:550; }
+.lighting-options button { padding:9px; }

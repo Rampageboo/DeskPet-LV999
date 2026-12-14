@@ -10,21 +10,26 @@ import { createMcpServer } from '../../apps/server/src/mcp/server.js';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import { ClientManager } from '../../apps/server/src/management/clients.js';
 import { join } from 'node:path';
-import { Actor } from '../../packages/contracts/src/index.js';
+import { mcpProfile } from '../../apps/server/src/mcp/profile.js';
 
 const directory = process.env.LV999_QA_DIRECTORY;
 const seed = process.env.LV999_QA_SEED;
 if (!directory || !seed) throw new Error('Isolated QA configuration is required.');
 const store = new Store(directory);
+const updated = new Map<string,{title?:string;trash?:boolean;time:string}>();
 const service = new Service(store, new WindowsVault(), token => {
   const [, kind, tokenSeed] = token.split(':');
   const workspace = kind?.startsWith('alpha') ? 'alpha' : kind;
   const id = fixtureId(seed, workspace ?? 'invalid');
   function pages() {
-    return ['root', 'root-two', 'record', 'archived'].map(pageKind => ({ object: 'page', id: fixtureId(seed!, `${workspace}-${pageKind}`),
-      properties: { custom_title: { type: 'title', title: [{ plain_text: pageKind.startsWith('root') ? 'Shared root' : pageKind === 'record' ? 'Database record' : 'Archived page' }] } },
-      parent: { type: pageKind === 'record' ? 'data_source_id' : 'workspace' }, in_trash: pageKind === 'archived',
-      last_edited_time: new Date().toISOString() }));
+    return ['root', 'root-two', 'record', 'archived'].map(pageKind => {
+      const id=fixtureId(seed!, `${workspace}-${pageKind}`);
+      const latest=updated.get(id);
+      return { object: 'page', id,
+      properties: { custom_title: { id:'title', type: 'title', title: [{ type:'text', plain_text: latest?.title ?? (pageKind.startsWith('root') ? 'Shared root' : pageKind === 'record' ? 'Database record' : 'Archived page') }] } },
+      parent: { type: pageKind === 'record' ? 'data_source_id' : 'workspace' }, in_trash: latest?.trash ?? (pageKind === 'archived'),
+      last_edited_time: latest?.time ?? '2026-11-01T09:00:00.000Z' };
+    });
   }
   const fetchMock: typeof fetch = async (input, init) => {
     const request = new Request(input, init);
@@ -39,6 +44,8 @@ const service = new Service(store, new WindowsVault(), token => {
       if (kind === 'forbidden' || kind === 'alpha-forbidden')
         return Response.json({ object: 'error', status: 403, code: 'restricted_resource', message: token }, { status: 403 });
       const body = await request.json() as { query?: string; start_cursor?: string; filter?: { value?: string } };
+      if(body.filter?.value==='data_source') return Response.json({object:'list',results:[{
+        object:'data_source',id:fixtureId(seed!,'source'),title:[{plain_text:'任务记录'}]}],has_more:false,next_cursor:null});
       if (body.filter?.value === 'page') {
         const all = pages();
         if (body.query === 'slow') await new Promise(resolve => setTimeout(resolve, 700));
@@ -51,9 +58,24 @@ const service = new Service(store, new WindowsVault(), token => {
         { object: 'data_source', id: fixtureId(seed, 'source'), title: [] },
       ], has_more: workspace !== 'beta', next_cursor: workspace === 'beta' ? null : 'qa-next-batch' });
     }
+    if (request.url.includes('/v1/blocks/') && request.url.includes('/children')) return Response.json({
+      object:'list',has_more:false,next_cursor:null,results:[{object:'block',id:fixtureId(seed,'paragraph'),type:'paragraph',
+        paragraph:{rich_text:[{type:'text',plain_text:'这个测试页面只在隔离副本里。'}]},has_children:false,last_edited_time:'2026-11-01T09:00:00.000Z'}],
+    });
+    if (request.url.includes('/v1/data_sources/')) {
+      if(request.url.includes('/query'))return Response.json({results:[pages()[2]],has_more:false,next_cursor:null});
+      return Response.json({object:'data_source',id:fixtureId(seed,'source'),title:[{plain_text:'任务记录'}],
+        properties:{Name:{type:'title'},Done:{type:'checkbox'}}});
+    }
     if (request.url.includes('/v1/pages/')) {
       const pageId = request.url.split('/').at(-1);
       const found = pages().find(page => page.id === pageId);
+      if(found && request.method==='PATCH'){
+        const value=await request.json() as {properties?:{custom_title?:{title:{text:{content:string}}[]}};in_trash?:boolean};
+        const title=value.properties?.custom_title?.title.map(t=>t.text.content).join('');
+        updated.set(found.id,{...updated.get(found.id),...(title?{title}:{}),...(value.in_trash===undefined?{}:{trash:value.in_trash}),time:new Date().toISOString()});
+        return Response.json(pages().find(p=>p.id===found.id));
+      }
       if (found) return Response.json(found);
       return Response.json({ object: 'error', status: 404, code: 'object_not_found', message: token }, { status: 404 });
     }
@@ -70,8 +92,8 @@ const service = new Service(store, new WindowsVault(), token => {
 await service.initialize();
 if (process.argv[2] === 'mcp') {
   const args = process.argv.slice(2);
-  const parsedActor = Actor.safeParse(args[args.indexOf('--client') + 1]);
-  const server = createMcpServer(service, parsedActor.success && parsedActor.data !== 'human' ? parsedActor.data : undefined);
+  const p=mcpProfile(args);
+  const server=createMcpServer(service,p.actor,p.writes,p.projects,p.reads,p.boards,p.boardsOnly);
   await server.connect(new StdioServerTransport());
   process.stdin.once('end', () => { void server.close().finally(() => store.close()); });
 } else { await runManagement(service);await service.oauth.close();store.close(); }

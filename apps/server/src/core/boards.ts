@@ -31,7 +31,12 @@ export class MessageBoards{
  private allowed(key:string,keys:string[]|'owner'){if(keys!=='owner'&&!keys.includes(key))throw new DomainError('CONTENT_ACCESS_DENIED','This MCP profile has no access to that project message board.');}
  list(keys:string[]|'owner'){
   const rows=this.store.db.prepare('SELECT * FROM message_boards WHERE page_id IS NOT NULL ORDER BY project_key').all() as unknown as Row[];
-  return result(rows.filter(r=>keys==='owner'||keys.includes(r.project_key)).map(r=>{const route=this.store.projects().find(p=>p.project_key===r.project_key);return{...this.view(r),project_name:route?.name??r.project_key,route_current:Boolean(route&&route.revision===r.route_revision&&route.workspace_id===r.workspace_id&&route.root_page.id===r.root_page_id)};}));
+  const projects = new Map((rows.length ? this.store.projects() : []).map(p=>[p.project_key,p]));
+  return result(rows.filter(r=>keys==='owner'||keys.includes(r.project_key)).map(r=>{
+    const route=projects.get(r.project_key);
+    return {...this.view(r),project_name:route?.name??r.project_key,
+      route_current:Boolean(route&&route.revision===r.route_revision&&route.workspace_id===r.workspace_id&&route.root_page.id===r.root_page_id)};
+  }));
  }
  async setup(input:unknown):Promise<Result<MessageBoard>>{
   try{

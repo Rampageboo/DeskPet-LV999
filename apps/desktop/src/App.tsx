@@ -7,9 +7,26 @@ import { getSnapshot } from './ipc/backend.js';
 import { NavIcon } from './components/NavIcon.js';
 import { TitleBar } from './components/TitleBar.js';
 import { useDesktopFeatures, UpdateNotice } from './components/DesktopSettings.js';
-import { findPage, groups, pages, type ConsoleContext, type ConsolePage } from './console/pages.js';
+import { findPage, groups, pages, type ConsoleContext, type ConsolePage, type Destination, type Navigate } from './console/pages.js';
+
+import './features/notion/notion.css';
 
 const native = '__TAURI_INTERNALS__' in window;
+
+// In WebView2 the browser chrome may take focus after the last control.
+// Cycle within open Notion dialogs, excluding collapsed or disabled inputs.
+function cycleDialogFocus(event: React.KeyboardEvent) {
+  if (event.key !== 'Tab' || event.defaultPrevented || !(event.target instanceof Element)) return;
+  const dialog = event.target.closest<HTMLDialogElement>('dialog.connection-dialog[open]');
+  if (!dialog) return;
+  const controls = Array.from(dialog.querySelectorAll<HTMLElement>(
+    'input:enabled, select:enabled, textarea:enabled, button:enabled, summary, a[href], [tabindex="0"]',
+  )).filter(control=>control.tabIndex>=0 && control.getClientRects().length && !control.matches(':disabled'));
+  const first = controls[0], last = controls.at(-1);
+  if (!first || !last) {event.preventDefault();return;}
+  if (event.shiftKey && event.target === first) {event.preventDefault();last.focus();}
+  else if (!event.shiftKey && event.target === last) {event.preventDefault();first.focus();}
+}
 
 /** Console shell: navigation, header and the Notion snapshot shared by the Notion pages. */
 export function App() {
@@ -17,31 +34,60 @@ export function App() {
   const [pageId, setPageId] = useState(native ? '' : 'Home');
   const current = useRef(pageId);
   current.current = pageId;
-  const edited = useRef(false);
+  const [destination, setDestination] = useState<Destination>();
+  const [leaving, setLeaving] = useState<{ id: string; target?: Destination }>();
+  const leaveDialog = useRef<HTMLDialogElement>(null);
   const content = useRef<HTMLElement>(null);
-  useEffect(() => { edited.current = false; content.current?.scrollTo(0, 0); }, [pageId]);
+  useEffect(() => { content.current?.scrollTo(0, 0); }, [pageId]);
   const [data, setData] = useState<Snapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const inFlight = useRef<Promise<void> | null>(null);
+  const refreshAgain = useRef(false);
   const refresh = useCallback(() => {
-    if (inFlight.current) return inFlight.current;
+    // A write can finish after an earlier focus refresh started. Coalesce
+    // requests, but always read once more after that write.
+    if (inFlight.current) { refreshAgain.current = true; return inFlight.current; }
     setLoading(true);
-    const request = getSnapshot().then(snapshot => { setData(snapshot); setError(null); })
-      .catch(error => { setError(error instanceof Error ? error.message : String(error)); setData(null); })
-      .finally(() => { setLoading(false); inFlight.current = null; });
+    const request = (async () => {
+      do {
+        refreshAgain.current = false;
+        try {
+          const snapshot = await getSnapshot();
+          if (!refreshAgain.current) { setData(snapshot); setError(null); }
+        } catch (error) {
+          setError(error instanceof Error ? error.message : String(error));
+        }
+      } while (refreshAgain.current);
+    })().finally(() => { setLoading(false); inFlight.current = null; });
     inFlight.current = request;
     return request;
   }, []);
-  const needsSnapshot = !!pageId && !['Pet', 'Battery', 'Shelf'].includes(pageId);
-  useEffect(() => { if (needsSnapshot) void refresh(); }, [refresh, needsSnapshot]);
+  const needsSnapshot = !!findPage(pageId)?.notion;
+  useEffect(() => {
+    if (native) void invoke('notion_active', { active: needsSnapshot }).catch(() => {});
+    if (needsSnapshot) void refresh();
+  }, [refresh, needsSnapshot]);
   // The Notion backend can sleep while the console is hidden.
   useEffect(() => {
     if (!native || !needsSnapshot) return;
     const off = getCurrentWindow().onFocusChanged(({ payload: focused }) => { if (focused) void refresh(); });
     return () => { void off.then(stop => stop()); };
   }, [refresh, needsSnapshot]);
-  const navigate = useCallback((id: string) => { const page = findPage(id); if (page) setPageId(page.id); }, []);
+  const enter = useCallback<Navigate>((id, target) => {
+    setDestination(target);
+    setPageId(id);
+  }, []);
+  const navigate = useCallback<Navigate>((id, target) => {
+    const next = findPage(id);
+    if (!next || (next.id === current.current && !target)) return;
+    if (content.current?.querySelector('[data-notion-dirty="true"]')) {
+      setLeaving({ id: next.id, target });
+      leaveDialog.current?.showModal();
+      return;
+    }
+    enter(next.id, target);
+  }, [enter]);
   // The pet can open the console on a specific page.
   useEffect(() => {
     if (!native) return;
@@ -56,7 +102,7 @@ export function App() {
       event.preventDefault();
       if (!alive) return;
       // Keep approval/retry keys, OAuth dialogs, client configuration and unsent clipboard text.
-      const preserve = edited.current || !!document.querySelector('dialog[open]:not(.quick-dialog), [role="dialog"], [data-preserve="true"]') ||
+      const preserve = !!document.querySelector('dialog[open]:not(.quick-dialog,.pet-detail), [role="dialog"], [data-preserve="true"], [data-notion-dirty="true"]') ||
         Array.from(document.querySelectorAll<HTMLTextAreaElement | HTMLInputElement>('.shelf textarea, input[type="password"]'))
           .some(input => !input.readOnly && !!input.value);
       await invoke('console_close', { page: current.current, preserve });
@@ -66,14 +112,12 @@ export function App() {
 
   const page = findPage(pageId) ?? pages[0];
   if (!pageId) return <div className="desktop-frame"><TitleBar page="正在打开…" /></div>;
-  const ctx: ConsoleContext = { notion: { data, error, loading, refresh }, desktop, navigate };
-  return <div className="desktop-frame">
+  const ctx: ConsoleContext = { notion: { data, error, loading, refresh }, desktop, navigate, destination };
+  return <div className="desktop-frame" onKeyDown={cycleDialogFocus}>
     <TitleBar page={page.label} />
     <div className="app-shell">
       <aside><Navigation current={page.id} navigate={navigate} /></aside>
-      <main ref={content} id="main-content" onInputCapture={() => {
-        if (page.id === 'Content' || page.id === 'Clients') edited.current = true;
-      }}>
+      <main ref={content} id="main-content" className={page.notion ? 'notion-view' : undefined}>
         <header className="page-header">
           <div><h1>{page.label}</h1><p>{page.hint}</p></div>
           {page.actions ? <div className="page-actions">{page.actions(ctx)}</div> : null}
@@ -82,6 +126,12 @@ export function App() {
         <PageBody page={page} ctx={ctx} />
       </main>
     </div>
+    <dialog ref={leaveDialog} className="connection-dialog" aria-labelledby="leave-title" onClose={() => setLeaving(undefined)}>
+      <h2 id="leave-title">离开当前页面？</h2>
+      <p>尚未提交的输入和待核对的结果会从当前页面清除。已发送的请求不会取消。</p>
+      <div className="dialog-actions"><button autoFocus onClick={() => leaveDialog.current?.close()}>继续编辑</button>
+        <button onClick={() => { leaveDialog.current?.close(); if (leaving) enter(leaving.id, leaving.target); }}>放弃并离开</button></div>
+    </dialog>
   </div>;
 }
 
@@ -146,6 +196,9 @@ function PageBody({ page, ctx }: { page: ConsolePage; ctx: ConsoleContext }) {
       <button onClick={() => void notion.refresh()}>重试</button></div>;
     return <p role="status" className="loading">正在连接 Notion 后端…</p>;
   }
-  return <>{page.render(ctx)}{page.notion && notion.data
-    ? <div className="snapshot-time">更新于 {new Date(notion.data.captured_at).toLocaleTimeString()}</div> : null}</>;
+  return <>{page.notion && notion.error && <div className="notice" role="alert">
+    刷新失败，正在显示上次读取的内容。请重新连接后再提交更改。
+    <button onClick={() => void notion.refresh()}>重新连接</button></div>}
+    {page.render(ctx)}{page.notion && notion.data
+    ? <div className="snapshot-time">更新于 {new Date(notion.data.captured_at).toLocaleTimeString('zh-CN')}</div> : null}</>;
 }

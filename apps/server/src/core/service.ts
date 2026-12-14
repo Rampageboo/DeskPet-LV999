@@ -331,9 +331,21 @@ export class Service {
       return reply;
     }
   }
+  /** A workspace listing does not need migration reports, client paths or activity. */
+  workspaceViews(rows = this.boards.list('owner').data??[]) {
+    const writable=new Set(this.store.db.prepare('SELECT workspace_id FROM workspace_write_policy WHERE enabled=1').all().map(row=>row.workspace_id));
+    const boards=new Map<string,string[]>();
+    for(const b of rows){
+      if(!b.enabled||!b.route_current)continue;
+      const keys=boards.get(b.workspace_id)??[];
+      keys.push(b.project_key);
+      boards.set(b.workspace_id,keys);
+    }
+    return this.store.list().map(w=>({...w,write_enabled:w.access_role!=='source'&&writable.has(w.id),board_append_projects:boards.get(w.id)??[]}));
+  }
   snapshot(): Snapshot {
-    const boardRows=this.boards.list('owner').data??[];
-    const workspaces = this.store.list().map(workspace=>({...workspace,write_enabled:this.content.enabled(workspace.id),board_append_projects:boardRows.filter(b=>b.workspace_id===workspace.id&&b.enabled&&b.route_current).map(b=>b.project_key)}));
+    const boards = this.boards.list('owner').data??[];
+    const workspaces = this.workspaceViews(boards);
     return {
       app_version: APP_VERSION, app_id: APP_ID, captured_at: new Date().toISOString(),
       backend: { status: 'Running', pid: process.pid, node: process.version, executable: process.execPath,
@@ -346,7 +358,7 @@ export class Service {
         { key: 'transport', label: 'Management transport', status: 'pass', detail: 'Private process pipes · OAuth callback listens only during authorization on localhost:8765' },
       ],
       workspaces, activity: this.store.activity(), projects: this.store.projects(),
-      clients: this.clients.snapshot(),
+      clients: this.clients.snapshot(), boards,
       jobs: this.migrations.list(), settings: { read_only: !workspaces.some(w=>w.write_enabled||w.board_append_projects.length), remote_enabled: false, autostart: false, api_version: NOTION_VERSION,
         data_dir: this.store.directory, updater_configured: false },
       capabilities: { connect_in_gui: true, browse_pages: true, routing: true, client_config: true, migration: false, content_write: true },

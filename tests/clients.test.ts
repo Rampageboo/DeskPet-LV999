@@ -22,7 +22,8 @@ it('generates parseable credential-free configurations with startup-bound roles 
   expect(codex.text).not.toContain('token'); expect(codex.text).not.toContain('chat-workspace');
   expect(codex.text).toContain('--read-scoped');expect(codex.read_workspace_ids).toEqual([]);
   const reader=JSON.parse(f.manager.generate({client:'claude',read_workspace_ids:[id]}).data!.text);expect(reader.mcpServers.lv999.args).toContain('--read-workspace');
-  const scoped=JSON.parse(f.manager.generate({client:'claude',write_workspace_ids:[id]}).data!.text);
+  expect(f.manager.generate({client:'claude',write_workspace_ids:[id]}).code).toBe('INVALID_INPUT');
+  const scoped=JSON.parse(f.manager.generate({client:'claude',read_workspace_ids:[id],write_workspace_ids:[id]}).data!.text);
   expect(scoped.mcpServers.lv999.args).toContain('--write-workspace');expect(codex.write_workspace_ids).toEqual([]);
 });
 it('generates a board-only profile with project grants and no broad content scopes',()=>{
@@ -73,6 +74,20 @@ it('does not mistake a remote/disabled entry for the generated local stdio profi
   const entry = JSON.parse(f.manager.generate({ client: 'claude' }).data!.text).mcpServers.lv999;
   writeFileSync(join(f.base, '.claude.json'), JSON.stringify({ mcpServers: { lv999: { ...entry, type: 'http', url: 'https://example.invalid/mcp' } } }));
   expect((await f.manager.detect()).data!.find(c => c.id === 'claude')!.config_state).toBe('Different');
+});
+it('recognizes the effective scopes without returning unrecognized arguments or stale grants',async()=>{
+  const f=fixture(), id=randomUUID(), unknown=randomUUID(), file=join(f.base,'.claude.json');
+  const entry=JSON.parse(f.manager.generate({client:'claude',read_workspace_ids:[id],write_workspace_ids:[id],board_project_keys:['ART']}).data!.text).mcpServers.lv999;
+  writeFileSync(file,JSON.stringify({mcpServers:{lv999:entry}}));
+  const detect=async()=>(await f.manager.detect()).data!.find(c=>c.id==='claude')!;
+  expect((await detect()).configured_permissions).toEqual({boards_only:false,board_project_keys:['ART'],read_workspace_ids:[id],write_workspace_ids:[id]});
+  for(const args of [entry.args.filter((a:string)=>a!=='--read-scoped'),entry.args.slice(0,-1),[...entry.args,'--unknown',unknown]]){
+    writeFileSync(file,JSON.stringify({mcpServers:{lv999:{...entry,args}}}));
+    const state=await detect();
+    expect(state.config_state).toBe('Different');
+    expect(state.configured_permissions).toBeNull();
+    expect(JSON.stringify(state)).not.toContain(unknown);
+  }
 });
 it('requires explicit native Connected evidence rather than a generic check mark', () => {
   expect(claudeHealthPassed(0, 'Status: ✓ Connected')).toBe(true);

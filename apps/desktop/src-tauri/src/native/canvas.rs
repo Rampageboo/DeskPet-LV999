@@ -16,7 +16,8 @@ use windows_sys::Win32::{
 pub struct Graphics(usize);
 impl Graphics {
     pub fn start() -> Option<Self> {
-        let input = gd::GdiplusStartupInput { GdiplusVersion: 1, SuppressExternalCodecs: 1, ..Default::default() };
+        let input =
+            gd::GdiplusStartupInput { GdiplusVersion: 1, SuppressExternalCodecs: 1, ..Default::default() };
         let mut token = 0;
         (unsafe { gd::GdiplusStartup(&mut token, &input, null_mut()) } == gd::Ok).then(|| Self(token))
     }
@@ -45,20 +46,80 @@ impl Frame {
             return None;
         }
         let decoded = tauri::image::Image::from_bytes(bytes).ok()?;
-        let mut pixels = decoded.rgba().to_vec();
+        Some(Self::from_rgba(decoded.width(), decoded.height(), decoded.rgba().to_vec()))
+    }
+
+    /// Cache the native surface format so zoomed frames don't require GDI+
+    /// to convert straight alpha again on each draw.
+    fn from_rgba(width: u32, height: u32, mut pixels: Vec<u8>) -> Self {
         for p in pixels.chunks_exact_mut(4) {
-            p.swap(0, 2);
+            let a = p[3] as u16;
+            if a == 0 {
+                p.fill(0);
+            } else {
+                p.swap(0, 2);
+                if a != 255 {
+                    for c in &mut p[..3] {
+                        *c = ((*c as u16 * a + 127) / 255) as u8;
+                    }
+                }
+            }
         }
-        Some(Self { pixels, width: decoded.width() as i32, height: decoded.height() as i32 })
+        Self { pixels, width: width as i32, height: height as i32 }
+    }
+
+    /// Average premultiplied BGRA into the smallest suitable cache level.
+    pub fn png_at(bytes: &[u8], target_height: u32) -> Option<Self> {
+        let full = Self::png(bytes)?;
+        Some(full.fitted(target_height))
+    }
+
+    fn fitted(self, target_height: u32) -> Self {
+        let (width, height) = (self.width as usize, self.height as usize);
+        let factor = [4, 2]
+            .into_iter()
+            .find(|&n| height / n >= target_height.max(1) as usize && width % n == 0 && height % n == 0);
+        let Some(factor) = factor else { return self };
+        let (w, h) = (width / factor, height / factor);
+        let mut pixels = vec![0; w * h * 4];
+        let count = (factor * factor) as u32;
+        for (y, row) in pixels.chunks_exact_mut(w * 4).enumerate() {
+            for (x, dest) in row.chunks_exact_mut(4).enumerate() {
+                let mut sum = [0_u32; 4];
+                for dy in 0..factor {
+                    let start = ((y * factor + dy) * width + x * factor) * 4;
+                    for pixel in self.pixels[start..start + factor * 4].chunks_exact(4) {
+                        for c in 0..4 {
+                            sum[c] += pixel[c] as u32;
+                        }
+                    }
+                }
+                for c in 0..4 {
+                    dest[c] = ((sum[c] + count / 2) / count) as u8;
+                }
+            }
+        }
+        Self { width: w as i32, height: h as i32, pixels }
     }
 
     pub fn bytes(&self) -> usize {
         self.pixels.len()
     }
 
+    #[cfg(test)]
+    pub fn fingerprint(&self) -> u64 {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut hasher = DefaultHasher::new();
+        self.pixels.hash(&mut hasher);
+        hasher.finish()
+    }
+
     pub fn tint(mut self, color: u32) -> Self {
+        let components = color.to_le_bytes();
         for p in self.pixels.chunks_exact_mut(4) {
-            p[..3].copy_from_slice(&color.to_le_bytes()[..3]);
+            for c in 0..3 {
+                p[c] = ((components[c] as u16 * p[3] as u16 + 127) / 255) as u8;
+            }
         }
         self
     }
@@ -96,8 +157,7 @@ impl Drop for Canvas {
     }
 }
 
-const ARGB: i32 = 0x26200A; // GDI+ PixelFormat32bppARGB
-const PARGB: i32 = 0x0E200B;
+const PARGB: i32 = 0x0E200B; // GDI+ PixelFormat32bppPARGB
 
 impl Canvas {
     /// Borrow Windows' menu DC for one item. Only the GDI+ graphics object is ours.
@@ -121,7 +181,12 @@ impl Canvas {
             gd::GdipSetInterpolationMode(graphics, gd::InterpolationModeHighQualityBicubic);
             gd::GdipSetPixelOffsetMode(graphics, gd::PixelOffsetModeHalf);
             gd::GdipScaleWorldTransform(graphics, scale, scale, gd::MatrixOrderAppend);
-            gd::GdipTranslateWorldTransform(graphics, rect.left as f32, rect.top as f32, gd::MatrixOrderAppend);
+            gd::GdipTranslateWorldTransform(
+                graphics,
+                rect.left as f32,
+                rect.top as f32,
+                gd::MatrixOrderAppend,
+            );
             render(&c);
         }
     }
@@ -218,7 +283,7 @@ impl Canvas {
                 frame.width,
                 frame.height,
                 frame.width * 4,
-                ARGB,
+                PARGB,
                 frame.pixels.as_ptr(),
                 &mut image,
             ) != gd::Ok
@@ -303,7 +368,8 @@ impl Canvas {
         let chars: Vec<_> = text.encode_utf16().collect();
         let rect = gd::RectF { X: x as f32, Y: y as f32, Width: w as f32, Height: h as f32 };
         unsafe {
-            let (mut family, mut font, mut brush, mut format) = (null_mut(), null_mut(), null_mut(), null_mut());
+            let (mut family, mut font, mut brush, mut format) =
+                (null_mut(), null_mut(), null_mut(), null_mut());
             if gd::GdipCreateFontFamilyFromName(font_name, null_mut(), &mut family) != gd::Ok
                 && gd::GdipGetGenericFontFamilySansSerif(&mut family) != gd::Ok
             {
@@ -339,5 +405,21 @@ impl Canvas {
             }
             gd::GdipDeleteFontFamily(family);
         }
+    }
+}
+
+#[cfg(test)]
+mod scale_tests {
+    use super::Frame;
+
+    #[test]
+    fn downsampling_ignores_hidden_colors_and_keeps_edge_coverage() {
+        let frame = Frame::from_rgba(2, 2, vec![255, 0, 0, 255, 255, 255, 255, 0, 8, 9, 7, 0, 0, 0, 0, 0]);
+        let small = frame.fitted(1);
+        assert_eq!((small.width, small.height), (1, 1));
+        assert_eq!(small.pixels, [0, 0, 64, 64]);
+        assert_eq!(small.tint(0x00ff80).pixels, [32, 64, 0, 64]);
+        let full = Frame { width: 4, height: 4, pixels: vec![255; 64] };
+        assert_eq!(full.fitted(3).bytes(), 64);
     }
 }

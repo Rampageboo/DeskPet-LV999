@@ -51,7 +51,7 @@ pub fn enabled(app: &AppHandle) -> bool {
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let enabled = settings_path(app).and_then(|p| fs::read(p).ok())
         .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
-        .and_then(|v| v["enabled"].as_bool()).unwrap_or(true);
+        .and_then(|v| v["enabled"].as_bool()).unwrap_or(false);
     let (wake, woken) = mpsc::sync_channel(1);
     app.manage(Taskbar { inner: Mutex::new(Inner { enabled, ..Default::default() }), wake });
     let hwnd = if crate::native::available(app) {

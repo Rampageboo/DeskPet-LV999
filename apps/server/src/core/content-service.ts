@@ -1,6 +1,6 @@
 import { createHash,randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { MutationRequest,ExecuteMutationInput,ContentReadInput,type Mutation,type MutationOp,type MutationPlan,type MutationResult,type ContentCaller } from '../../../../packages/contracts/src/content.js';
+import { needsApproval,MutationRequest,ExecuteMutationInput,ContentReadInput,type Mutation,type MutationOp,type MutationPlan,type MutationResult,type ContentCaller } from '../../../../packages/contracts/src/content.js';
 import { result,type Result } from '../../../../packages/contracts/src/index.js';
 import { DomainError,safeError,type NotionAdapter } from '../notion/adapter.js';
 import type { ContentAdapter } from '../notion/content-adapter.js';
@@ -127,7 +127,7 @@ export class ContentService {
     await this.references('properties'in request.operation?request.operation.properties:'blocks'in request.operation?request.operation.blocks:'body'in request.operation?request.operation.body:null,adapter,target.workspaceId);
     if(request.operation.kind==='update_block'&&!request.operation.body[resource.type])throw new DomainError('INVALID_INPUT','A block edit cannot change its type.');
     this.routeCurrent(target);
-    const destructive=['trash_page','restore_page','delete_block','update_data_source'].includes(request.operation.kind);
+    const destructive = needsApproval(request.operation.kind);
     const plan:MutationPlan={id:randomUUID(),hash:hash({request,actor:caller.actor,target}),workspace_id:target.workspaceId,project_key:target.projectKey,operation:request.operation.kind,resource_id:resource.id,
       title:typeof resource.title==='string'?resource.title:resource.properties?Object.values(resource.properties).filter((p:any)=>p.type==='title').flatMap((p:any)=>p.title??[]).map((p:any)=>p.plain_text??p.text?.content??'').join('').slice(0,200):request.operation.kind,
       version:resource.last_edited_time??null,destructive,expires_at:new Date(Date.now()+300000).toISOString(),summary:`${request.operation.kind} · ${request.operation.kind==='update_data_source'?'schema fields: '+Object.keys(request.operation.properties).join(', '):destructive?'entire target and its child content':'exact Workspace'} · ${destructive?'one-use approval required':'write'}`};
@@ -242,8 +242,10 @@ export class ContentService {
     return result({...row,result:row.result?JSON.parse(String(row.result)):null},String(row.workspace_id));
   }
   pending(){
-    const plans=this.store.db.prepare('SELECT plan,actor,approval_expires FROM content_plans WHERE consumed=0 ORDER BY rowid DESC LIMIT 50').all()
-      .map(row=>({...JSON.parse(String(row.plan)),actor:row.actor,approved_until:row.approval_expires??null})).filter(plan=>Date.parse(plan.expires_at)>Date.now());
+    const plans=this.store.db.prepare(`SELECT plan,actor,approval_expires FROM content_plans
+      WHERE consumed=0 AND json_extract(plan,'$.destructive')=1 AND json_extract(plan,'$.expires_at')>?
+      ORDER BY rowid DESC LIMIT 50`).all(new Date().toISOString())
+      .map(row=>({...JSON.parse(String(row.plan)),actor:row.actor,approved_until:row.approval_expires??null}));
     const operations=this.store.db.prepare('SELECT actor,retry_key,workspace_id,kind,state,error_code,updated_at FROM content_operations ORDER BY updated_at DESC LIMIT 50').all();
     return result({plans,operations});
   }

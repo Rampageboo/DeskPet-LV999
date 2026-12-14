@@ -48,17 +48,17 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: DeskPet LV999 ${{ github.ref_name }}
           releaseBody: |
-            ## DeskPet LV999 0.4.2 · Windows x64
+            ## DeskPet LV999 0.9.0 · Windows x64
 
-            - 新版紫色猫咪图标和深浅色托盘菜单，右键即可查看电量、打开文件架、切换形象或找回桌宠。
-            - 内置小猫和纯 PNG 角色包默认使用轻量渲染。控制台按需打开，关闭时保留未提交的草稿。含 WebP、GIF 或 SVG 的角色包使用兼容渲染。
-            - 控制台新增桌宠设置与 Ctrl+K 搜索。可调整大小、入睡时间、电量角标、日常对话和动画。
-            - 文件架支持搜索、排序与传输筛选。可选「文件架按需启动」，重启后首次打开文件架或拖入文件前，其他设备无法发现本机。
-            - 改进无线设备读数与低电量提醒，优化 Notion 工作区、项目路由、内容编辑、AI 客户端权限、迁移检查和日志筛选。
+            - 单击轻触，双击逗玩，停留时桌宠会注意到你。不按键来回滑动即可抚摸，按住左键仍能拖动。菜单移到右键。
+            - 桌宠默认不置顶，可在托盘或「桌宠」页切换。电量角标只在悬停时短暂出现，任务栏电量条默认关闭。
+            - 电量改为按需读取，启动和闲置期间不再定时访问接收器。需要自动监测时，请在「设备电量」开启「使用电脑时自动读取」。
+            - 桌宠图鉴提供六个原创形象、收藏和动作预览，优先显示本地角色。支持 50% 至 400% 缩放和双光照角色包。待机最高 24 fps，互动最高 30 fps。
+            - 改进动画预读、循环和状态过渡。整理 Notion 工作区、项目路由、内容、AI 客户端配置与日志，保留旧的项目和备份。
 
-            已安装的用户可以在「设置」中检查更新，也可以下载下方的 x64 安装包原地升级。工作区、角色包和文件架配对会保留。
+            在「设置 → 启动与更新」检查更新，或下载下方的 x64 安装包原地升级。原有工作区、本地角色包和文件架配对会保留。安装包只含原创内置形象。
 
-            自动更新会校验应用签名。Windows 安装包没有 Authenticode 证书，SmartScreen 可能提示未知发布者。
+            自动更新会校验签名。Windows 安装包未使用 Authenticode 证书，SmartScreen 可能提示未知发布者。
           # Draft so the Owner reviews assets before publishing. Not a prerelease:
           # the in-app updater reads releases/latest, which skips prereleases.
           releaseDraft: true
