@@ -11,11 +11,15 @@ import {dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {prepareManagedMcp} from '../infra/managed-mcp.js';
 import {ClientManager} from '../management/clients.js';
+import {runExecutorEntry} from '../executor/entry.js';
 
 const args = process.argv.slice(2);
 const mode = args.shift() ?? 'mcp';
 const flag = (key: string) => { const i = args.indexOf(key); return i < 0 ? undefined : args[i + 1]; };
 const dataDir = flag('--data-dir') ?? join(process.env.LOCALAPPDATA ?? process.cwd(), 'com.rampageboo.lv999');
+// The local executor has its own state and must not open the Notion registry or its credential checks.
+if (mode.startsWith('executor')) await runExecutorEntry(mode, args, dataDir);
+else {
 const store = new Store(dataDir);
 const managed=mode==='management'&&process.env.LV999_DESKTOP_PID?await prepareManagedMcp(dataDir,dirname(fileURLToPath(import.meta.url))):undefined;
 const service = new Service(store, new WindowsVault(),undefined,managed?{clients:new ClientManager(dataDir,managed)}:undefined);
@@ -59,3 +63,4 @@ if (mode === 'management') {
     process.exitCode = 1;
   } finally { store.close(); }
 } else { console.error('Unknown entry mode. Use mcp, management or cli.'); store.close(); process.exitCode = 1; }
+}

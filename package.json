@@ -1,6 +1,6 @@
 {
   "name": "lv999",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -22,6 +22,7 @@
     "check:public": "node scripts/check-public-repo.mjs",
     "prepare:runtime": "node scripts/prepare-runtime.mjs",
     "prepare:shelf": "node scripts/prepare-shelf.mjs",
+    "test:executor": "node scripts/build-server.mjs && node scripts/executor-smoke.mjs",
     "test:battery": "cargo test --manifest-path packages/battery/Cargo.toml",
     "probe:battery": "cargo run -q --manifest-path packages/battery/Cargo.toml --example probe",
     "test:shelf": "dotnet build apps/shelf/LocalShelf.Host --nologo -v q && dotnet run --project apps/shelf/LocalShelf.Smoke -c Release && node scripts/shelf-e2e.mjs",

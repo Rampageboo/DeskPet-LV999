@@ -5,6 +5,7 @@ import type { Snapshot, AccessiblePage } from '../../../../packages/contracts/sr
 import type { DesktopFeatures } from '../components/DesktopSettings.js';
 import { Home } from './Home.js';
 import { ShelfPage } from '../features/shelf/ShelfPage.js';
+import { ExecutorPage } from '../features/executor/ExecutorPage.js';
 import { BatteryPage } from '../features/battery/BatteryPage.js';
 import { BatteryRefreshButton } from '../features/battery/BatteryRefreshButton.js';
 import { Companion } from '../pet/PetPage.js';
@@ -42,6 +43,7 @@ export const pages: ConsolePage[] = [
   { id: 'Shelf', label: '文件架', hint: '局域网里的电脑之间传文件和剪贴板', group: 'main', render: () => <ShelfPage /> },
   { id: 'Battery', label: '设备电量', hint: '无线鼠标、键盘、耳机和手柄', group: 'main', render: () => <BatteryPage />,
     actions: () => <BatteryRefreshButton /> },
+  { id: 'Executor', label: '执行器', hint: 'Claude 在这台电脑上运行的任务、逻辑路径和确认设置', group: 'main', render: () => <ExecutorPage /> },
   { id: 'Workspaces', label: '工作区', hint: '管理 Notion 连接、共享页面和访问状态', group: 'notion', notion: true,
     render: ({ notion, navigate }) => <Workspaces data={notion.data!} refresh={notion.refresh} navigate={navigate} />, actions: notionRefresh },
   { id: 'Routing', label: '项目路由', hint: '把项目标识绑定到已验证的 Notion 根页面', group: 'notion', notion: true,

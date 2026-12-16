@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { MessageBoard } from './boards.js';
 
 export const APP_ID = 'com.rampageboo.lv999';
-export const APP_VERSION = '0.9.1';
+export const APP_VERSION = '0.10.0';
 export const NOTION_VERSION = '2026-03-11';
 export const WorkspaceEnvironment=z.enum(['test','production']);
 export type WorkspaceEnvironmentId=z.infer<typeof WorkspaceEnvironment>;

@@ -14,6 +14,7 @@ const paths: Record<string, string> = {
   Home: 'M3 10 12 3l9 7v11h-6v-7H9v7H3Z',
   Battery: 'M3 8h15v9H3ZM18 11h3v3h-3M7 8v9M11 8v9',
   Shelf: 'M3 4h18M3 12h18M3 20h18M6 4v4h4V4M13 12v4h5v-4M6 16v4h3v-4',
+  Executor: 'M4 5h16v14H4ZM7 10l3 2-3 2M12 15h5',
   Workspaces: 'm12 3 10 5-10 5L2 8Zm-9 9 9 5 9-5M3 17l9 5 9-5',
   Routing: 'M12 6v5M5 18v-3l7-4 7 4v3M10 3h4v4h-4ZM3 18h4v4H3Zm14 0h4v4h-4Z',
   Content: 'M5 3h10l4 4v14H5ZM14 3v5h5M9 12h6M9 16h6',

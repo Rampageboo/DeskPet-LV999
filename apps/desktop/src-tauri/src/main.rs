@@ -4,6 +4,7 @@
 mod battery;
 mod console;
 mod desktop;
+mod executor;
 mod look;
 mod native;
 mod notion;
@@ -40,6 +41,7 @@ fn main() {
             // Register the native surfaces before either worker can publish its first reading.
             shelf::setup(app.handle());
             battery::setup(app.handle());
+            executor::setup(app.handle());
             pet::create_tray(app.handle())?;
             pet::create_pet_window(app.handle())?;
             desktop::schedule_checks(app.handle());
@@ -54,6 +56,7 @@ fn main() {
             console::console_ready, console::console_close,
             battery::battery_snapshot, battery::battery_refresh,
             shelf::shelf_status, shelf::shelf_request,
+            executor::executor_request,
             pet::show_console, pet::quit_app, pet::pet_expand, pet::pet_open, look::pet_look,
             pet::pet_status, pet::pet_control, pet::pet_packs, native::pet_drag,
             look::pet_preview, look::pet_preview_close,
